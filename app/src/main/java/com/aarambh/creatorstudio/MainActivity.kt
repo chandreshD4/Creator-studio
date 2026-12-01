@@ -344,6 +344,8 @@ fun KhushalBlogApp() {
                     videoName = selectedVideoName,
                     videoUrl = videoUrl,
                     videoType = videoType,
+                    videoUri = selectedVideo,
+                    accessToken = youtubeAccounts.firstOrNull()?.accessToken,
                     onBack = { showAnalysis = false }
                 )
             } else if (showAccountDashboard) {
@@ -1284,9 +1286,17 @@ private fun AnalysisPage(
     videoName: String,
     videoUrl: String,
     videoType: String,
+    videoUri: Uri?,
+    accessToken: String?,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+
+    var uploadInProgress by remember { mutableStateOf(false) }
+    var uploadProgress by remember { mutableStateOf(0) }
+    var uploadMessage by remember { mutableStateOf("") }
+    var uploadedVideoId by remember { mutableStateOf("") }
+
 
     var title by remember(videoName, videoUrl) {
         mutableStateOf(videoName.ifBlank { "My YouTube Video" })
@@ -1512,7 +1522,123 @@ private fun AnalysisPage(
 
         Spacer(Modifier.height(18.dp))
 
+
+        Spacer(Modifier.height(24.dp))
+
         Text(
+            if (isGujarati) "યુટ્યુબ પર વિડિયો અપલોડ કરો"
+            else "UPLOAD VIDEO TO YOUTUBE",
+            color = White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            if (videoUri == null) {
+                "Upload માટે તમારા ફોનમાંથી વિડિયો પસંદ કરો."
+            } else if (accessToken.isNullOrBlank()) {
+                "Upload કરવા માટે પહેલાં Google account connect કરો."
+            } else {
+                "આ વિડિયો Private તરીકે અપલોડ થશે."
+            },
+            color = Muted,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !uploadInProgress &&
+                videoUri != null &&
+                !accessToken.isNullOrBlank(),
+            onClick = {
+                val uri = videoUri
+                val token = accessToken
+                val uploadTitle = title.trim()
+                val uploadDescription = description
+                val uploadTags = tags.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+
+                if (uri != null && !token.isNullOrBlank()) {
+                    if (uploadTitle.isBlank()) {
+                        uploadMessage = "Please enter a video title."
+                    } else {
+                        uploadInProgress = true
+                        uploadProgress = 0
+                        uploadMessage = "Preparing upload..."
+                        uploadedVideoId = ""
+
+                        Thread {
+                            try {
+                                val videoId = uploadVideoToYouTube(
+                                    context = context,
+                                    videoUri = uri,
+                                    accessToken = token,
+                                    title = uploadTitle,
+                                    description = uploadDescription,
+                                    tags = uploadTags
+                                ) { progress ->
+                                    Handler(Looper.getMainLooper()).post {
+                                        uploadProgress = progress
+                                    }
+                                }
+
+                                Handler(Looper.getMainLooper()).post {
+                                    uploadInProgress = false
+                                    uploadProgress = 100
+                                    uploadedVideoId = videoId
+                                    uploadMessage = "Upload completed successfully!"
+                                }
+                            } catch (e: Exception) {
+                                Handler(Looper.getMainLooper()).post {
+                                    uploadInProgress = false
+                                    uploadMessage = e.message
+                                        ?: "Upload failed. Please try again."
+                                }
+                            }
+                        }.start()
+                    }
+                }
+            }
+        ) {
+            Text(
+                if (uploadInProgress) "UPLOADING $uploadProgress%"
+                else "UPLOAD TO YOUTUBE"
+            )
+        }
+
+        if (uploadMessage.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                uploadMessage,
+                color = if (uploadedVideoId.isNotBlank()) Color(0xFF75D69C)
+                    else Color(0xFFFFC36B),
+                fontSize = 13.sp
+            )
+        }
+
+        if (uploadedVideoId.isNotBlank()) {
+            val uploadedUrl =
+                "https://www.youtube.com/watch?v=$uploadedVideoId"
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tap here to copy your YouTube video link",
+                modifier = Modifier.clickable {
+                    copyText("YouTube video URL", uploadedUrl)
+                },
+                color = Pink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+Text(
             if (isGujarati) "નોંધ: આ નમૂનાનું કન્ટેન્ટ છે. AI વિશ્લેષણ પછી ઉમેરાશે."
             else "Note: This is sample content. AI analysis will be added later.",
             color = Color(0xFFFFC36B),
@@ -1552,6 +1678,232 @@ private fun InfoPanel(
             fontSize = 14.sp
         )
     }
+}
+
+
+private fun uploadVideoToYouTube(
+    context: Context,
+    videoUri: Uri,
+    accessToken: String,
+    title: String,
+    description: String,
+    tags: List<String>,
+    onProgress: (Int) -> Unit
+): String {
+    var totalSize = -1L
+
+    context.contentResolver.query(
+        videoUri,
+        arrayOf(OpenableColumns.SIZE),
+        null,
+        null,
+        null
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                totalSize = cursor.getLong(sizeIndex)
+            }
+        }
+    }
+
+    if (totalSize <= 0L) {
+        throw IllegalStateException("Could not read video file size.")
+    }
+
+    val mimeType = context.contentResolver.getType(videoUri)
+        ?: "video/mp4"
+
+    val metadata = JSONObject()
+        .put(
+            "snippet",
+            JSONObject()
+                .put("title", title)
+                .put("description", description)
+                .put("tags", org.json.JSONArray(tags))
+                .put("categoryId", "22")
+        )
+        .put(
+            "status",
+            JSONObject().put("privacyStatus", "private")
+        )
+
+    val initConnection = (
+        URL("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
+            .openConnection() as HttpURLConnection
+        )
+
+    val sessionUrl: String
+
+    try {
+        initConnection.requestMethod = "POST"
+        initConnection.connectTimeout = 30000
+        initConnection.readTimeout = 30000
+        initConnection.doOutput = true
+        initConnection.setRequestProperty(
+            "Authorization",
+            "Bearer $accessToken"
+        )
+        initConnection.setRequestProperty(
+            "Content-Type",
+            "application/json; charset=UTF-8"
+        )
+        initConnection.setRequestProperty(
+            "X-Upload-Content-Type",
+            mimeType
+        )
+        initConnection.setRequestProperty(
+            "X-Upload-Content-Length",
+            totalSize.toString()
+        )
+
+        val body = metadata.toString().toByteArray(Charsets.UTF_8)
+        initConnection.setFixedLengthStreamingMode(body.size)
+
+        initConnection.outputStream.use { output ->
+            output.write(body)
+        }
+
+        val responseCode = initConnection.responseCode
+        if (responseCode !in 200..299) {
+            val error = initConnection.errorStream
+                ?.bufferedReader()
+                ?.use { it.readText() }
+                .orEmpty()
+
+            throw IllegalStateException(
+                "YouTube upload setup failed ($responseCode): $error"
+            )
+        }
+
+        sessionUrl = initConnection.getHeaderField("Location")
+            ?: throw IllegalStateException(
+                "YouTube did not provide an upload session."
+            )
+    } finally {
+        initConnection.disconnect()
+    }
+
+    val input = context.contentResolver.openInputStream(videoUri)
+        ?: throw IllegalStateException("Could not open selected video.")
+
+    input.use { stream ->
+        var offset = 0L
+        val chunkSize = 1024 * 1024
+
+        while (offset < totalSize) {
+            val length = minOf(
+                chunkSize.toLong(),
+                totalSize - offset
+            ).toInt()
+
+            val chunk = ByteArray(length)
+            var bytesRead = 0
+
+            while (bytesRead < length) {
+                val count = stream.read(
+                    chunk,
+                    bytesRead,
+                    length - bytesRead
+                )
+
+                if (count < 0) {
+                    throw IllegalStateException(
+                        "Video file ended unexpectedly."
+                    )
+                }
+
+                bytesRead += count
+            }
+
+            val end = offset + length - 1
+            val connection = (
+                URL(sessionUrl).openConnection()
+                    as HttpURLConnection
+                )
+
+            try {
+                connection.requestMethod = "PUT"
+                connection.connectTimeout = 30000
+                connection.readTimeout = 120000
+                connection.doOutput = true
+                connection.setRequestProperty(
+                    "Content-Type",
+                    mimeType
+                )
+                connection.setRequestProperty(
+                    "Content-Range",
+                    "bytes $offset-$end/$totalSize"
+                )
+                connection.setFixedLengthStreamingMode(length)
+
+                connection.outputStream.use { output ->
+                    output.write(chunk)
+                }
+
+                val responseCode = connection.responseCode
+
+                if (responseCode == 308) {
+    val rangeHeader = connection.getHeaderField("Range")
+    val acknowledgedEnd = rangeHeader
+        ?.substringAfterLast("-")
+        ?.toLongOrNull()
+
+    if (acknowledgedEnd == null) {
+        throw IllegalStateException(
+            "YouTube did not confirm the uploaded video chunk."
+        )
+    }
+
+    val acknowledgedOffset = acknowledgedEnd + 1
+    val expectedOffset = offset + length
+
+    if (acknowledgedOffset != expectedOffset) {
+        throw IllegalStateException(
+            "YouTube confirmed an incomplete chunk. Please retry the upload."
+        )
+    }
+
+    offset = acknowledgedOffset
+    onProgress(
+        ((offset * 100) / totalSize).toInt()
+            .coerceIn(0, 99)
+    )
+} else if (responseCode in 200..299) {
+                    val response = connection.inputStream
+                        .bufferedReader()
+                        .use { it.readText() }
+
+                    val videoId = JSONObject(response)
+                        .optString("id")
+
+                    if (videoId.isBlank()) {
+                        throw IllegalStateException(
+                            "Upload finished but YouTube returned no video ID."
+                        )
+                    }
+
+                    onProgress(100)
+                    return videoId
+                } else {
+                    val error = connection.errorStream
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        .orEmpty()
+
+                    throw IllegalStateException(
+                        "YouTube upload failed ($responseCode): $error"
+                    )
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    throw IllegalStateException(
+        "Upload ended without a YouTube video ID."
+    )
 }
 
 private fun extractYoutubeVideoId(rawUrl: String): String? {
