@@ -1673,7 +1673,7 @@ private fun AnalysisPage(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .aspectRatio(16f / 10f)
+                    .height(230.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1682,21 +1682,107 @@ private fun AnalysisPage(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("IDEA 01", color = White, fontSize = 12.sp)
-                    Text(
-                        "YOUR VIDEO",
-                        color = White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    if (selectedThumbnailUri != null) {
+                        AsyncImage(
+                            model = selectedThumbnailUri,
+                            contentDescription = "Gallery thumbnail preview",
+                            modifier = Modifier.fillMaxWidth().height(105.dp)
+                        )
+                    } else {
+                        Text(
+    "+",
+    modifier = Modifier.clickable(
+        enabled = !thumbnailUploadInProgress &&
+            !updateInProgress && !uploadInProgress
+    ) {
+        thumbnailPicker.launch("image/*")
+    },
+    color = White,
+    fontSize = 42.sp
+)
+                    }
+
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !thumbnailUploadInProgress &&
+                            !updateInProgress && !uploadInProgress,
+                        onClick = { thumbnailPicker.launch("image/*") }
+                    ) {
+                        Text(if (selectedThumbnailUri == null) "GALLERY" else "CHANGE PHOTO")
+                    }
+
+                    if (selectedThumbnailUri != null) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !thumbnailUploadInProgress &&
+                                !updateInProgress && !uploadInProgress &&
+                                !accessToken.isNullOrBlank() && existingVideo != null,
+                            onClick = {
+                                val video = existingVideo
+                                val token = accessToken
+                                val selectedImage = selectedThumbnailUri
+
+                                if (video == null || token.isNullOrBlank() || selectedImage == null) {
+                                    thumbnailUploadMessage = "Load your video and connect your account first."
+                                } else {
+                                    thumbnailUploadInProgress = true
+                                    thumbnailUploadMessage = "Uploading thumbnail to YouTube..."
+
+                                    Thread {
+                                        try {
+                                            uploadYouTubeThumbnail(
+                                                context = context,
+                                                accessToken = token,
+                                                videoId = video.id,
+                                                imageUri = selectedImage
+                                            )
+
+                                            val refreshedVideo = fetchExistingYouTubeVideo(
+                                                accessToken = token,
+                                                videoId = video.id,
+                                                expectedChannelId = video.channelId
+                                            )
+
+                                            Handler(Looper.getMainLooper()).post {
+                                                existingVideo = refreshedVideo
+                                                selectedThumbnailUri = null
+                                                thumbnailUploadInProgress = false
+                                                thumbnailUploadMessage = "Thumbnail updated successfully!"
+                                            }
+                                        } catch (e: Exception) {
+                                            Handler(Looper.getMainLooper()).post {
+                                                thumbnailUploadInProgress = false
+                                                thumbnailUploadMessage = e.message
+                                                    ?: "Thumbnail upload failed."
+                                            }
+                                        }
+                                    }.start()
+                                }
+                            }
+                        ) {
+                            if (thumbnailUploadInProgress) {
+                                CircularProgressIndicator(
+                                    color = White,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text("UPLOAD")
+                            }
+                        }
+                    }
                 }
             }
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .aspectRatio(16f / 10f)
+                    .height(230.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1706,25 +1792,25 @@ private fun AnalysisPage(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("IDEA 02", color = White, fontSize = 12.sp)
-                    Text(
-                        "WATCH NOW",
-                        color = White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Text("AI GENERATED", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    Text("✦", color = White, fontSize = 38.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text("AI thumbnail options", color = White, fontSize = 12.sp)
+                    Text("Coming soon", color = White, fontSize = 10.sp)
                 }
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        Text(
-            if (isGujarati) "આ ડેમો ડિઝાઇન છે. વાસ્તવિક થંબનેલ જનરેશન પછી ઉમેરાશે."
-            else "Demo designs only. Actual thumbnail generation will be added later.",
-            color = Muted,
-            fontSize = 11.sp
-        )
+        if (thumbnailUploadMessage.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                thumbnailUploadMessage,
+                color = if (thumbnailUploadMessage.contains("successfully", ignoreCase = true))
+                    Color(0xFF75D69C) else Color(0xFFFFC36B),
+                fontSize = 12.sp
+            )
+        }
 
         Spacer(Modifier.height(24.dp))
 
@@ -1732,6 +1818,7 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Checkbox(checked = updateTitle, onCheckedChange = { updateTitle = it })
             Text(
                 if (isGujarati) "વિડિયો ટાઇટલ" else "VIDEO TITLE",
                 color = White,
@@ -1759,6 +1846,7 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Checkbox(checked = updateDescription, onCheckedChange = { updateDescription = it })
             Text(
                 if (isGujarati) "વિડિયો વર્ણન" else "DESCRIPTION",
                 color = White,
@@ -1788,6 +1876,7 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Checkbox(checked = updateTags, onCheckedChange = { updateTags = it })
             Text(
                 if (isGujarati) "કીવર્ડ્સ અને ટેગ્સ" else "SEO KEYWORDS & TAGS",
                 color = White,
@@ -1848,127 +1937,11 @@ private fun AnalysisPage(
 
             if (existingVideo != null) {
                 Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(onClick = {
-                        updateTitle = true
-                        updateDescription = true
-                        updateTags = true
-                    }) { Text("SELECT ALL", color = Pink, fontWeight = FontWeight.Bold) }
-
-                    TextButton(onClick = {
-                        updateTitle = false
-                        updateDescription = false
-                        updateTags = false
-                    }) { Text("DESELECT ALL", color = Pink, fontWeight = FontWeight.Bold) }
-                }
-
-                    Text("CHANGE VIDEO THUMBNAIL", color = White, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !thumbnailUploadInProgress && !updateInProgress && !uploadInProgress,
-                        onClick = { thumbnailPicker.launch("image/*") }
-                    ) {
-                        Text("CHOOSE THUMBNAIL FROM GALLERY")
-                    }
-
-                    selectedThumbnailUri?.let { imageUri ->
-                        Spacer(Modifier.height(10.dp))
-                        AsyncImage(
-                            model = imageUri,
-                            contentDescription = "Selected thumbnail preview",
-                            modifier = Modifier.fillMaxWidth().height(180.dp)
-                        )
-
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !thumbnailUploadInProgress &&
-                                !updateInProgress && !uploadInProgress &&
-                                !accessToken.isNullOrBlank(),
-                            onClick = {
-                                val video = existingVideo
-                                val token = accessToken
-                                val selectedImage = selectedThumbnailUri
-
-                                if (video == null || token.isNullOrBlank() || selectedImage == null) {
-                                    thumbnailUploadMessage = "Load your video and connect your account first."
-                                } else {
-                                    thumbnailUploadInProgress = true
-                                    thumbnailUploadMessage = "Uploading thumbnail to YouTube..."
-
-                                    Thread {
-                                        try {
-                                            uploadYouTubeThumbnail(
-                                                context = context,
-                                                accessToken = token,
-                                                videoId = video.id,
-                                                imageUri = selectedImage
-                                            )
-
-                                            val refreshedVideo = fetchExistingYouTubeVideo(
-                                                accessToken = token,
-                                                videoId = video.id,
-                                                expectedChannelId = video.channelId
-                                            )
-
-                                            Handler(Looper.getMainLooper()).post {
-                                                existingVideo = refreshedVideo
-                                                selectedThumbnailUri = null
-                                                thumbnailUploadInProgress = false
-                                                thumbnailUploadMessage = "Thumbnail updated successfully!"
-                                            }
-                                        } catch (e: Exception) {
-                                            Handler(Looper.getMainLooper()).post {
-                                                thumbnailUploadInProgress = false
-                                                thumbnailUploadMessage = e.message
-                                                    ?: "Thumbnail upload failed."
-                                            }
-                                        }
-                                    }.start()
-                                }
-                            }
-                        ) {
-                            if (thumbnailUploadInProgress) {
-                                CircularProgressIndicator(
-                                    color = White,
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Text("UPLOAD THUMBNAIL TO YOUTUBE")
-                            }
-                        }
-                    }
-
-                    if (thumbnailUploadMessage.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            thumbnailUploadMessage,
-                            color = if (thumbnailUploadMessage.contains("successfully", ignoreCase = true))
-                                Color(0xFF75D69C) else Color(0xFFFFC36B),
-                            fontSize = 12.sp
-                        )
-                    }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = updateTitle, onCheckedChange = { updateTitle = it })
-                    Text("Title", color = White)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = updateDescription, onCheckedChange = { updateDescription = it })
-                    Text("Description", color = White)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = updateTags, onCheckedChange = { updateTags = it })
-                    Text("Tags", color = White)
-                }
 
                 Button(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !thumbnailUploadInProgress && !updateInProgress && !uploadInProgress &&
+                    enabled = !thumbnailUploadInProgress &&
+                        !updateInProgress && !uploadInProgress &&
                         !accessToken.isNullOrBlank() &&
                         (updateTitle || updateDescription || updateTags),
                     onClick = {
