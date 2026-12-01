@@ -350,7 +350,8 @@ fun KhushalBlogApp() {
                     videoUri = selectedVideo,
                     accessToken = youtubeAccounts.firstOrNull()?.accessToken,
                                     expectedChannelId = youtubeAccounts.firstOrNull()?.channels?.firstOrNull()?.id,
-                    onBack = { showAnalysis = false }
+                    onBack = { showAnalysis = false },
+                    onReconnect = connectGoogleAccount
                 )
             } else if (showAccountDashboard) {
                 AccountDashboardPage(
@@ -1518,7 +1519,8 @@ private fun AnalysisPage(
     videoUri: Uri?,
     accessToken: String?,
     expectedChannelId: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onReconnect: () -> Unit
 ) {
     val context = LocalContext.current
     val whiteCheckboxColors = androidx.compose.material3.CheckboxDefaults.colors(
@@ -1691,7 +1693,7 @@ private fun AnalysisPage(
                 }
             )
             Text(
-                "SELECT",
+                "All",
                 color = White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -1915,7 +1917,12 @@ private fun AnalysisPage(
                     Spacer(Modifier.width(10.dp))
                     Text("Loading your existing video details...", color = Muted, fontSize = 12.sp)
                 }
-                existingVideoError.isNotBlank() -> Text(existingVideoError, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                existingVideoError.isNotBlank() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(existingVideoError, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                    Button(onClick = onReconnect) {
+                        Text("RECONNECT GOOGLE")
+                    }
+                }
                 existingVideo != null -> Text("Existing video loaded: ${existingVideo!!.title}", color = Color(0xFF75D69C), fontSize = 12.sp)
                 accessToken.isNullOrBlank() || expectedChannelId.isNullOrBlank() -> Text("Connect your Google account to load your channel video.", color = Color(0xFFFFC36B), fontSize = 12.sp)
             }
