@@ -1224,6 +1224,68 @@ private fun updateExistingYouTubeVideo(
     }
 }
 
+
+private fun uploadYouTubeThumbnail(
+    context: Context,
+    accessToken: String,
+    videoId: String,
+    imageUri: Uri
+) {
+    val resolver = context.contentResolver
+    val mimeType = resolver.getType(imageUri)
+        ?: throw IllegalStateException("Could not identify the selected image.")
+
+    if (mimeType != "image/jpeg" && mimeType != "image/png") {
+        throw IllegalStateException("Please select a JPG or PNG image.")
+    }
+
+    val imageBytes = resolver.openInputStream(imageUri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("Could not read the selected image.")
+
+    if (imageBytes.isEmpty() || imageBytes.size > 50 * 1024 * 1024) {
+        throw IllegalStateException("Image must be non-empty and no larger than 50 MB.")
+    }
+
+    val apiUrl = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set" +
+        "?videoId=${Uri.encode(videoId)}&uploadType=media"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.setRequestProperty("Content-Type", mimeType)
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        connection.setFixedLengthStreamingMode(imageBytes.size)
+
+        connection.outputStream.use { it.write(imageBytes) }
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+        if (responseCode !in 200..299) {
+            val message = try {
+                JSONObject(body).optJSONObject("error")
+                    ?.optString("message")?.takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+            throw IllegalStateException(
+                message ?: "YouTube thumbnail update failed ($responseCode)."
+            )
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 private fun VideoPreviewBox(
     isGujarati: Boolean,
@@ -1482,7 +1544,16 @@ private fun AnalysisPage(
     var existingVideoLoading by remember { mutableStateOf(false) }
     var existingVideoError by remember { mutableStateOf("") }
 
-    var updateThumbnail by remember { mutableStateOf(false) }
+    var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
+    var thumbnailUploadInProgress by remember { mutableStateOf(false) }
+    var thumbnailUploadMessage by remember { mutableStateOf("") }
+
+    val thumbnailPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        selectedThumbnailUri = uri
+        thumbnailUploadMessage = ""
+    }
     var updateTitle by remember { mutableStateOf(true) }
     var updateDescription by remember { mutableStateOf(true) }
     var updateTags by remember { mutableStateOf(true) }
@@ -1498,6 +1569,8 @@ private fun AnalysisPage(
         existingVideo = null
         existingVideoError = ""
         updateMessage = ""
+        selectedThumbnailUri = null
+        thumbnailUploadMessage = ""
 
         if (videoId != null && !token.isNullOrBlank() && !channelId.isNullOrBlank()) {
             existingVideoLoading = true
@@ -1792,13 +1865,94 @@ private fun AnalysisPage(
                     }) { Text("DESELECT ALL", color = Pink, fontWeight = FontWeight.Bold) }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = false, onCheckedChange = {}, enabled = false)
-                    Column {
-                        Text("Thumbnail", color = Muted)
-                        Text("Coming soon — image selection/generation not available yet", color = Muted, fontSize = 10.sp)
+                    Text("CHANGE VIDEO THUMBNAIL", color = White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !thumbnailUploadInProgress && !updateInProgress && !uploadInProgress,
+                        onClick = { thumbnailPicker.launch("image/*") }
+                    ) {
+                        Text("CHOOSE THUMBNAIL FROM GALLERY")
                     }
-                }
+
+                    selectedThumbnailUri?.let { imageUri ->
+                        Spacer(Modifier.height(10.dp))
+                        AsyncImage(
+                            model = imageUri,
+                            contentDescription = "Selected thumbnail preview",
+                            modifier = Modifier.fillMaxWidth().height(180.dp)
+                        )
+
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !thumbnailUploadInProgress &&
+                                !updateInProgress && !uploadInProgress &&
+                                !accessToken.isNullOrBlank(),
+                            onClick = {
+                                val video = existingVideo
+                                val token = accessToken
+                                val selectedImage = selectedThumbnailUri
+
+                                if (video == null || token.isNullOrBlank() || selectedImage == null) {
+                                    thumbnailUploadMessage = "Load your video and connect your account first."
+                                } else {
+                                    thumbnailUploadInProgress = true
+                                    thumbnailUploadMessage = "Uploading thumbnail to YouTube..."
+
+                                    Thread {
+                                        try {
+                                            uploadYouTubeThumbnail(
+                                                context = context,
+                                                accessToken = token,
+                                                videoId = video.id,
+                                                imageUri = selectedImage
+                                            )
+
+                                            val refreshedVideo = fetchExistingYouTubeVideo(
+                                                accessToken = token,
+                                                videoId = video.id,
+                                                expectedChannelId = video.channelId
+                                            )
+
+                                            Handler(Looper.getMainLooper()).post {
+                                                existingVideo = refreshedVideo
+                                                selectedThumbnailUri = null
+                                                thumbnailUploadInProgress = false
+                                                thumbnailUploadMessage = "Thumbnail updated successfully!"
+                                            }
+                                        } catch (e: Exception) {
+                                            Handler(Looper.getMainLooper()).post {
+                                                thumbnailUploadInProgress = false
+                                                thumbnailUploadMessage = e.message
+                                                    ?: "Thumbnail upload failed."
+                                            }
+                                        }
+                                    }.start()
+                                }
+                            }
+                        ) {
+                            if (thumbnailUploadInProgress) {
+                                CircularProgressIndicator(
+                                    color = White,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text("UPLOAD THUMBNAIL TO YOUTUBE")
+                            }
+                        }
+                    }
+
+                    if (thumbnailUploadMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            thumbnailUploadMessage,
+                            color = if (thumbnailUploadMessage.contains("successfully", ignoreCase = true))
+                                Color(0xFF75D69C) else Color(0xFFFFC36B),
+                            fontSize = 12.sp
+                        )
+                    }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = updateTitle, onCheckedChange = { updateTitle = it })
                     Text("Title", color = White)
@@ -1814,7 +1968,7 @@ private fun AnalysisPage(
 
                 Button(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !updateInProgress && !uploadInProgress &&
+                    enabled = !thumbnailUploadInProgress && !updateInProgress && !uploadInProgress &&
                         !accessToken.isNullOrBlank() &&
                         (updateTitle || updateDescription || updateTags),
                     onClick = {
