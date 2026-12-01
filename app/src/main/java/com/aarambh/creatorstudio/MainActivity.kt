@@ -1545,14 +1545,11 @@ private fun AnalysisPage(
     var existingVideoError by remember { mutableStateOf("") }
 
     var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
-    var thumbnailUploadInProgress by remember { mutableStateOf(false) }
-    var thumbnailUploadMessage by remember { mutableStateOf("") }
 
     val thumbnailPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         selectedThumbnailUri = uri
-        thumbnailUploadMessage = ""
     }
     var updateTitle by remember { mutableStateOf(true) }
     var updateDescription by remember { mutableStateOf(true) }
@@ -1570,7 +1567,6 @@ private fun AnalysisPage(
         existingVideoError = ""
         updateMessage = ""
         selectedThumbnailUri = null
-        thumbnailUploadMessage = ""
 
         if (videoId != null && !token.isNullOrBlank() && !channelId.isNullOrBlank()) {
             existingVideoLoading = true
@@ -1668,12 +1664,34 @@ private fun AnalysisPage(
         Spacer(Modifier.height(12.dp))
 
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = updateTitle && updateDescription && updateTags,
+                onCheckedChange = { checked ->
+                    updateTitle = checked
+                    updateDescription = checked
+                    updateTags = checked
+                }
+            )
+            Text(
+                "SELECT ALL",
+                color = White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(230.dp)
+                    .height(270.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1687,94 +1705,55 @@ private fun AnalysisPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    if (selectedThumbnailUri != null) {
-                        AsyncImage(
-                            model = selectedThumbnailUri,
-                            contentDescription = "Gallery thumbnail preview",
-                            modifier = Modifier.fillMaxWidth().height(105.dp)
-                        )
-                    } else {
-                        Text(
-    "+",
-    modifier = Modifier.clickable(
-        enabled = !thumbnailUploadInProgress &&
-            !updateInProgress && !uploadInProgress
-    ) {
-        thumbnailPicker.launch("image/*")
-    },
-    color = White,
-    fontSize = 42.sp
-)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(165.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selectedThumbnailUri != null) {
+                            AsyncImage(
+                                model = selectedThumbnailUri,
+                                contentDescription = "Selected gallery thumbnail",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(145.dp)
+                            )
+                            Text(
+                                "+",
+                                color = White,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clickable(
+                                        enabled = !updateInProgress && !uploadInProgress
+                                    ) {
+                                        thumbnailPicker.launch("image/*")
+                                    }
+                            )
+                        } else {
+                            Text(
+                                "+",
+                                color = White,
+                                fontSize = 46.sp,
+                                modifier = Modifier.clickable(
+                                    enabled = !updateInProgress && !uploadInProgress
+                                ) {
+                                    thumbnailPicker.launch("image/*")
+                                }
+                            )
+                        }
                     }
-
                     Button(
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !thumbnailUploadInProgress &&
-                            !updateInProgress && !uploadInProgress,
+                        enabled = !updateInProgress && !uploadInProgress,
                         onClick = { thumbnailPicker.launch("image/*") }
                     ) {
-                        Text(if (selectedThumbnailUri == null) "GALLERY" else "CHANGE PHOTO")
-                    }
-
-                    if (selectedThumbnailUri != null) {
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !thumbnailUploadInProgress &&
-                                !updateInProgress && !uploadInProgress &&
-                                !accessToken.isNullOrBlank() && existingVideo != null,
-                            onClick = {
-                                val video = existingVideo
-                                val token = accessToken
-                                val selectedImage = selectedThumbnailUri
-
-                                if (video == null || token.isNullOrBlank() || selectedImage == null) {
-                                    thumbnailUploadMessage = "Load your video and connect your account first."
-                                } else {
-                                    thumbnailUploadInProgress = true
-                                    thumbnailUploadMessage = "Uploading thumbnail to YouTube..."
-
-                                    Thread {
-                                        try {
-                                            uploadYouTubeThumbnail(
-                                                context = context,
-                                                accessToken = token,
-                                                videoId = video.id,
-                                                imageUri = selectedImage
-                                            )
-
-                                            val refreshedVideo = fetchExistingYouTubeVideo(
-                                                accessToken = token,
-                                                videoId = video.id,
-                                                expectedChannelId = video.channelId
-                                            )
-
-                                            Handler(Looper.getMainLooper()).post {
-                                                existingVideo = refreshedVideo
-                                                selectedThumbnailUri = null
-                                                thumbnailUploadInProgress = false
-                                                thumbnailUploadMessage = "Thumbnail updated successfully!"
-                                            }
-                                        } catch (e: Exception) {
-                                            Handler(Looper.getMainLooper()).post {
-                                                thumbnailUploadInProgress = false
-                                                thumbnailUploadMessage = e.message
-                                                    ?: "Thumbnail upload failed."
-                                            }
-                                        }
-                                    }.start()
-                                }
-                            }
-                        ) {
-                            if (thumbnailUploadInProgress) {
-                                CircularProgressIndicator(
-                                    color = White,
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Text("UPLOAD")
-                            }
-                        }
+                        Text(
+                            if (selectedThumbnailUri == null) "GALLERY"
+                            else "CHANGE PHOTO"
+                        )
                     }
                 }
             }
@@ -1782,7 +1761,7 @@ private fun AnalysisPage(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(230.dp)
+                    .height(270.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1792,7 +1771,12 @@ private fun AnalysisPage(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AI GENERATED", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "AI GENERATED",
+                        color = White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(12.dp))
                     Text("✦", color = White, fontSize = 38.sp)
                     Spacer(Modifier.height(12.dp))
@@ -1800,16 +1784,6 @@ private fun AnalysisPage(
                     Text("Coming soon", color = White, fontSize = 10.sp)
                 }
             }
-        }
-
-        if (thumbnailUploadMessage.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                thumbnailUploadMessage,
-                color = if (thumbnailUploadMessage.contains("successfully", ignoreCase = true))
-                    Color(0xFF75D69C) else Color(0xFFFFC36B),
-                fontSize = 12.sp
-            )
         }
 
         Spacer(Modifier.height(24.dp))
@@ -1938,69 +1912,115 @@ private fun AnalysisPage(
             if (existingVideo != null) {
                 Spacer(Modifier.height(14.dp))
 
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !thumbnailUploadInProgress &&
-                        !updateInProgress && !uploadInProgress &&
-                        !accessToken.isNullOrBlank() &&
-                        (updateTitle || updateDescription || updateTags),
-                    onClick = {
-                        val video = existingVideo
-                        val token = accessToken
+                  Button(
+                      modifier = Modifier.fillMaxWidth(),
+                      enabled = !updateInProgress &&
+                          !uploadInProgress &&
+                          !accessToken.isNullOrBlank() &&
+                          (updateTitle || updateDescription || updateTags ||
+                              selectedThumbnailUri != null),
+                      onClick = {
+                          val video = existingVideo
+                          val token = accessToken
+                          val selectedImage = selectedThumbnailUri
 
-                        if (video == null || token.isNullOrBlank()) {
-                            updateMessage = "Load your existing video and connect your account first."
-                        } else if (updateTitle && title.isBlank()) {
-                            updateMessage = "Please enter a video title."
-                        } else {
-                            val newTitle = if (updateTitle) title.trim() else video.title
-                            val newDescription = if (updateDescription) description else video.description
-                            val newTags = if (updateTags) {
-                                tags.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                            } else video.tags
+                          if (video == null || token.isNullOrBlank()) {
+                              updateMessage =
+                                  "Load your existing video and connect your account first."
+                          } else if (updateTitle && title.isBlank()) {
+                              updateMessage = "Please enter a video title."
+                          } else {
+                              val metadataSelected =
+                                  updateTitle || updateDescription || updateTags
+                              val newTitle =
+                                  if (updateTitle) title.trim() else video.title
+                              val newDescription =
+                                  if (updateDescription) description
+                                  else video.description
+                              val newTags =
+                                  if (updateTags) {
+                                      tags.split(",")
+                                          .map { it.trim() }
+                                          .filter { it.isNotBlank() }
+                                  } else {
+                                      video.tags
+                                  }
 
-                            updateInProgress = true
-                            updateMessage = "Updating selected details..."
+                              updateInProgress = true
+                              updateMessage = "Updating selected changes..."
 
-                            Thread {
-                                try {
-                                    updateExistingYouTubeVideo(
-                                        accessToken = token,
-                                        existing = video,
-                                        title = newTitle,
-                                        description = newDescription,
-                                        tags = newTags
-                                    )
+                              Thread {
+                                  var metadataUpdated = false
+                                  try {
+                                      if (metadataSelected) {
+                                          updateExistingYouTubeVideo(
+                                              accessToken = token,
+                                              existing = video,
+                                              title = newTitle,
+                                              description = newDescription,
+                                              tags = newTags
+                                          )
+                                          metadataUpdated = true
+                                      }
 
-                                    Handler(Looper.getMainLooper()).post {
-                                        updateInProgress = false
-                                        updateMessage = "Selected video details updated successfully!"
-                                        existingVideo = video.copy(
-                                            title = newTitle,
-                                            description = newDescription,
-                                            tags = newTags
-                                        )
-                                    }
-                                } catch (e: Exception) {
-                                    Handler(Looper.getMainLooper()).post {
-                                        updateInProgress = false
-                                        updateMessage = e.message ?: "YouTube update failed."
-                                    }
-                                }
-                            }.start()
-                        }
-                    }
-                ) {
-                    if (updateInProgress) {
-                        CircularProgressIndicator(
-                            color = White,
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text("UPDATE SELECTED DETAILS ON YOUTUBE")
-                    }
-                }
+                                      if (selectedImage != null) {
+                                          uploadYouTubeThumbnail(
+                                              context = context,
+                                              accessToken = token,
+                                              videoId = video.id,
+                                              imageUri = selectedImage
+                                          )
+                                      }
+
+                                      val refreshedVideo =
+                                          fetchExistingYouTubeVideo(
+                                              accessToken = token,
+                                              videoId = video.id,
+                                              expectedChannelId = video.channelId
+                                          )
+
+                                      Handler(Looper.getMainLooper()).post {
+                                          existingVideo = refreshedVideo
+                                          title = refreshedVideo.title
+                                          description = refreshedVideo.description
+                                          tags = refreshedVideo.tags.joinToString(", ")
+                                          selectedThumbnailUri = null
+                                          updateInProgress = false
+                                          updateMessage = when {
+                                              metadataSelected && selectedImage != null ->
+                                                  "Video details and thumbnail updated successfully!"
+                                              selectedImage != null ->
+                                                  "Thumbnail updated successfully!"
+                                              else ->
+                                                  "Selected video details updated successfully!"
+                                          }
+                                      }
+                                  } catch (e: Exception) {
+                                      Handler(Looper.getMainLooper()).post {
+                                          updateInProgress = false
+                                          updateMessage =
+                                              if (metadataUpdated && selectedImage != null) {
+                                                  "Video details updated, but thumbnail update failed: " +
+                                                      (e.message ?: "Unknown error")
+                                              } else {
+                                                  e.message ?: "YouTube update failed."
+                                              }
+                                      }
+                                  }
+                              }.start()
+                          }
+                      }
+                  ) {
+                      if (updateInProgress) {
+                          CircularProgressIndicator(
+                              color = White,
+                              modifier = Modifier.size(18.dp),
+                              strokeWidth = 2.dp
+                          )
+                      } else {
+                          Text("UPDATE SELECTED DETAILS ON YOUTUBE")
+                      }
+                  }
 
                 if (updateMessage.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
