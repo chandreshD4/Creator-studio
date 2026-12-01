@@ -1298,6 +1298,7 @@ private fun VideoPreviewBox(
         extractYoutubeVideoId(videoUrl)
     }
 
+    val thumbnailRefreshKey = remember(videoId) { System.currentTimeMillis().toString() }
     val thumbnailUrl = remember(videoId) {
         videoId?.let {
             "https://i.ytimg.com/vi/$it/hqdefault.jpg"
@@ -1376,7 +1377,11 @@ private fun VideoPreviewBox(
 
             thumbnailUrl != null && !thumbnailFailed -> {
                 AsyncImage(
-                    model = thumbnailUrl,
+                    model = thumbnailUrl?.let {
+                    Uri.parse(it).buildUpon()
+                        .appendQueryParameter("refresh", thumbnailRefreshKey)
+                        .build()
+                },
                     contentDescription = "YouTube video thumbnail",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -1516,6 +1521,11 @@ private fun AnalysisPage(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val whiteCheckboxColors = androidx.compose.material3.CheckboxDefaults.colors(
+        checkedColor = White,
+        uncheckedColor = White,
+        checkmarkColor = Color.Black
+    )
 
     var uploadInProgress by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableStateOf(0) }
@@ -1545,6 +1555,9 @@ private fun AnalysisPage(
     var existingVideoError by remember { mutableStateOf("") }
 
     var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
+    var thumbnailRefreshKey by remember(videoUrl) {
+        mutableStateOf(System.currentTimeMillis().toString())
+    }
 
     val thumbnailPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1665,9 +1678,11 @@ private fun AnalysisPage(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
+                colors = whiteCheckboxColors,
                 checked = updateTitle && updateDescription && updateTags,
                 onCheckedChange = { checked ->
                     updateTitle = checked
@@ -1676,7 +1691,7 @@ private fun AnalysisPage(
                 }
             )
             Text(
-                "SELECT ALL",
+                "SELECT",
                 color = White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -1691,7 +1706,7 @@ private fun AnalysisPage(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(270.dp)
+                    .height(245.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1745,15 +1760,14 @@ private fun AnalysisPage(
                             )
                         }
                     }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !updateInProgress && !uploadInProgress,
-                        onClick = { thumbnailPicker.launch("image/*") }
-                    ) {
-                        Text(
-                            if (selectedThumbnailUri == null) "GALLERY"
-                            else "CHANGE PHOTO"
-                        )
+                    if (selectedThumbnailUri == null) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !updateInProgress && !uploadInProgress,
+                            onClick = { thumbnailPicker.launch("image/*") }
+                        ) {
+                            Text("GALLERY")
+                        }
                     }
                 }
             }
@@ -1761,7 +1775,7 @@ private fun AnalysisPage(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(270.dp)
+                    .height(245.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
@@ -1792,7 +1806,9 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = updateTitle, onCheckedChange = { updateTitle = it })
+            Checkbox(
+                colors = whiteCheckboxColors,
+                checked = updateTitle, onCheckedChange = { updateTitle = it })
             Text(
                 if (isGujarati) "વિડિયો ટાઇટલ" else "VIDEO TITLE",
                 color = White,
@@ -1820,7 +1836,9 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = updateDescription, onCheckedChange = { updateDescription = it })
+            Checkbox(
+                colors = whiteCheckboxColors,
+                checked = updateDescription, onCheckedChange = { updateDescription = it })
             Text(
                 if (isGujarati) "વિડિયો વર્ણન" else "DESCRIPTION",
                 color = White,
@@ -1850,7 +1868,9 @@ private fun AnalysisPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = updateTags, onCheckedChange = { updateTags = it })
+            Checkbox(
+                colors = whiteCheckboxColors,
+                checked = updateTags, onCheckedChange = { updateTags = it })
             Text(
                 if (isGujarati) "કીવર્ડ્સ અને ટેગ્સ" else "SEO KEYWORDS & TAGS",
                 color = White,
@@ -1903,7 +1923,9 @@ private fun AnalysisPage(
             existingVideo?.thumbnailUrl?.let { thumbnail ->
                 Spacer(Modifier.height(10.dp))
                 AsyncImage(
-                    model = thumbnail,
+                    model = Uri.parse(thumbnail).buildUpon()
+                        .appendQueryParameter("refresh", thumbnailRefreshKey)
+                        .build(),
                     contentDescription = "Current YouTube thumbnail",
                     modifier = Modifier.fillMaxWidth().height(180.dp)
                 )
@@ -1985,6 +2007,7 @@ private fun AnalysisPage(
                                           description = refreshedVideo.description
                                           tags = refreshedVideo.tags.joinToString(", ")
                                           selectedThumbnailUri = null
+                                          thumbnailRefreshKey = System.currentTimeMillis().toString()
                                           updateInProgress = false
                                           updateMessage = when {
                                               metadataSelected && selectedImage != null ->
