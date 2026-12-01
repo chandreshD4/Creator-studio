@@ -208,6 +208,7 @@ fun KhushalBlogApp() {
             .setRequestedScopes(
                 listOf(
                     Scope("https://www.googleapis.com/auth/youtube.upload"),
+                    Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
                     Scope("https://www.googleapis.com/auth/youtube.readonly"),
             Scope("https://www.googleapis.com/auth/userinfo.email"),
                 )
@@ -253,6 +254,7 @@ fun KhushalBlogApp() {
             .setRequestedScopes(
                 listOf(
                     Scope("https://www.googleapis.com/auth/youtube.upload"),
+                    Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
                     Scope("https://www.googleapis.com/auth/youtube.readonly"),
                     Scope("https://www.googleapis.com/auth/userinfo.email")
                 )
@@ -294,6 +296,7 @@ fun KhushalBlogApp() {
                 .setScopes(
                     listOf(
                         Scope("https://www.googleapis.com/auth/youtube.upload"),
+                        Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
                         Scope("https://www.googleapis.com/auth/youtube.readonly"),
                         Scope("https://www.googleapis.com/auth/userinfo.email")
                     )
@@ -346,6 +349,7 @@ fun KhushalBlogApp() {
                     videoType = videoType,
                     videoUri = selectedVideo,
                     accessToken = youtubeAccounts.firstOrNull()?.accessToken,
+                                    expectedChannelId = youtubeAccounts.firstOrNull()?.channels?.firstOrNull()?.id,
                     onBack = { showAnalysis = false }
                 )
             } else if (showAccountDashboard) {
@@ -1062,6 +1066,164 @@ private fun fetchYouTubeChannels(
     }.start()
 }
 
+
+private data class ExistingYouTubeVideo(
+    val id: String,
+    val channelId: String,
+    val title: String,
+    val description: String,
+    val tags: List<String>,
+    val categoryId: String,
+    val thumbnailUrl: String?
+)
+
+private fun fetchExistingYouTubeVideo(
+    accessToken: String,
+    videoId: String,
+    expectedChannelId: String
+): ExistingYouTubeVideo {
+    val apiUrl = "https://www.googleapis.com/youtube/v3/videos" +
+        "?part=snippet&id=${Uri.encode(videoId)}"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        val json = JSONObject(body)
+
+        if (responseCode !in 200..299) {
+            val message = json.optJSONObject("error")
+                ?.optString("message")
+                ?.takeIf { it.isNotBlank() }
+            throw IllegalStateException(
+                message ?: "Could not fetch YouTube video ($responseCode)."
+            )
+        }
+
+        val items = json.optJSONArray("items")
+        if (items == null || items.length() == 0) {
+            throw IllegalStateException(
+                "Video not found or it is not accessible to this account."
+            )
+        }
+
+        val item = items.getJSONObject(0)
+        val snippet = item.optJSONObject("snippet")
+            ?: throw IllegalStateException("Video details are unavailable.")
+
+        val channelId = snippet.optString("channelId")
+        if (channelId.isBlank() || channelId != expectedChannelId) {
+            throw IllegalStateException(
+                "This video does not belong to your connected YouTube channel."
+            )
+        }
+
+        val thumbnails = snippet.optJSONObject("thumbnails")
+        val thumbnailUrl =
+            thumbnails?.optJSONObject("maxres")?.optString("url")
+                ?.takeIf { it.isNotBlank() }
+                ?: thumbnails?.optJSONObject("high")?.optString("url")
+                    ?.takeIf { it.isNotBlank() }
+                ?: thumbnails?.optJSONObject("medium")?.optString("url")
+                    ?.takeIf { it.isNotBlank() }
+                ?: thumbnails?.optJSONObject("default")?.optString("url")
+                    ?.takeIf { it.isNotBlank() }
+
+        val tagArray = snippet.optJSONArray("tags")
+        val videoTags = mutableListOf<String>()
+        if (tagArray != null) {
+            for (i in 0 until tagArray.length()) {
+                videoTags.add(tagArray.optString(i))
+            }
+        }
+
+        return ExistingYouTubeVideo(
+            id = item.optString("id", videoId),
+            channelId = channelId,
+            title = snippet.optString("title"),
+            description = snippet.optString("description"),
+            tags = videoTags,
+            categoryId = snippet.optString("categoryId"),
+            thumbnailUrl = thumbnailUrl
+        )
+    } finally {
+        connection.disconnect()
+    }
+}
+
+
+private fun updateExistingYouTubeVideo(
+    accessToken: String,
+    existing: ExistingYouTubeVideo,
+    title: String,
+    description: String,
+    tags: List<String>
+) {
+    if (existing.categoryId.isBlank()) {
+        throw IllegalStateException("YouTube video category is unavailable.")
+    }
+
+    val snippet = JSONObject()
+        .put("title", title)
+        .put("description", description)
+        .put("tags", org.json.JSONArray(tags))
+        .put("categoryId", existing.categoryId)
+
+    val requestBody = JSONObject()
+        .put("id", existing.id)
+        .put("snippet", snippet)
+
+    val apiUrl = "https://www.googleapis.com/youtube/v3/videos?part=snippet"
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "PUT"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+
+        connection.outputStream.use {
+            it.write(requestBody.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+        if (responseCode !in 200..299) {
+            val message = try {
+                JSONObject(body).optJSONObject("error")
+                    ?.optString("message")?.takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+            throw IllegalStateException(
+                message ?: "YouTube update failed ($responseCode)."
+            )
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 private fun VideoPreviewBox(
     isGujarati: Boolean,
@@ -1288,6 +1450,7 @@ private fun AnalysisPage(
     videoType: String,
     videoUri: Uri?,
     accessToken: String?,
+    expectedChannelId: String?,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1312,6 +1475,59 @@ private fun AnalysisPage(
 
     var tags by remember(videoName, videoUrl) {
         mutableStateOf("youtube, video, creator, trending, shorts, entertainment")
+    }
+
+
+    var existingVideo by remember { mutableStateOf<ExistingYouTubeVideo?>(null) }
+    var existingVideoLoading by remember { mutableStateOf(false) }
+    var existingVideoError by remember { mutableStateOf("") }
+
+    var updateThumbnail by remember { mutableStateOf(false) }
+    var updateTitle by remember { mutableStateOf(true) }
+    var updateDescription by remember { mutableStateOf(true) }
+    var updateTags by remember { mutableStateOf(true) }
+
+    var updateInProgress by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf("") }
+
+    LaunchedEffect(videoUrl, accessToken, expectedChannelId) {
+        val videoId = extractYoutubeVideoId(videoUrl)
+        val token = accessToken
+        val channelId = expectedChannelId
+
+        existingVideo = null
+        existingVideoError = ""
+        updateMessage = ""
+
+        if (videoId != null && !token.isNullOrBlank() && !channelId.isNullOrBlank()) {
+            existingVideoLoading = true
+
+            Thread {
+                try {
+                    val result = fetchExistingYouTubeVideo(
+                        accessToken = token,
+                        videoId = videoId,
+                        expectedChannelId = channelId
+                    )
+
+                    Handler(Looper.getMainLooper()).post {
+                        existingVideo = result
+                        title = result.title
+                        description = result.description
+                        tags = result.tags.joinToString(", ")
+                        existingVideoLoading = false
+                    }
+                } catch (e: Exception) {
+                    Handler(Looper.getMainLooper()).post {
+                        existingVideoError = e.message
+                            ?: "Could not load existing YouTube video."
+                        existingVideoLoading = false
+                    }
+                }
+            }.start()
+        } else {
+            existingVideoLoading = false
+        }
     }
 
     fun copyText(label: String, value: String) {
@@ -1525,7 +1741,154 @@ private fun AnalysisPage(
 
         Spacer(Modifier.height(24.dp))
 
-        Text(
+
+            Text("EDIT EXISTING YOUTUBE VIDEO", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Paste your own YouTube video link above to load its current details. This edits the existing video; it does not upload the video again.",
+                color = Muted,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.height(10.dp))
+
+            when {
+                videoUrl.isBlank() -> Text("Enter a YouTube video URL on the previous screen.", color = Muted, fontSize = 12.sp)
+                extractYoutubeVideoId(videoUrl) == null -> Text("Please enter a valid YouTube video URL.", color = Color(0xFFFFC36B), fontSize = 12.sp)
+                existingVideoLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Loading your existing video details...", color = Muted, fontSize = 12.sp)
+                }
+                existingVideoError.isNotBlank() -> Text(existingVideoError, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                existingVideo != null -> Text("Existing video loaded: ${existingVideo!!.title}", color = Color(0xFF75D69C), fontSize = 12.sp)
+                accessToken.isNullOrBlank() || expectedChannelId.isNullOrBlank() -> Text("Connect your Google account to load your channel video.", color = Color(0xFFFFC36B), fontSize = 12.sp)
+            }
+
+            existingVideo?.thumbnailUrl?.let { thumbnail ->
+                Spacer(Modifier.height(10.dp))
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = "Current YouTube thumbnail",
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                )
+            }
+
+            if (existingVideo != null) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = {
+                        updateTitle = true
+                        updateDescription = true
+                        updateTags = true
+                    }) { Text("SELECT ALL", color = Pink, fontWeight = FontWeight.Bold) }
+
+                    TextButton(onClick = {
+                        updateTitle = false
+                        updateDescription = false
+                        updateTags = false
+                    }) { Text("DESELECT ALL", color = Pink, fontWeight = FontWeight.Bold) }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = false, onCheckedChange = {}, enabled = false)
+                    Column {
+                        Text("Thumbnail", color = Muted)
+                        Text("Coming soon — image selection/generation not available yet", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = updateTitle, onCheckedChange = { updateTitle = it })
+                    Text("Title", color = White)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = updateDescription, onCheckedChange = { updateDescription = it })
+                    Text("Description", color = White)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = updateTags, onCheckedChange = { updateTags = it })
+                    Text("Tags", color = White)
+                }
+
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !updateInProgress && !uploadInProgress &&
+                        !accessToken.isNullOrBlank() &&
+                        (updateTitle || updateDescription || updateTags),
+                    onClick = {
+                        val video = existingVideo
+                        val token = accessToken
+
+                        if (video == null || token.isNullOrBlank()) {
+                            updateMessage = "Load your existing video and connect your account first."
+                        } else if (updateTitle && title.isBlank()) {
+                            updateMessage = "Please enter a video title."
+                        } else {
+                            val newTitle = if (updateTitle) title.trim() else video.title
+                            val newDescription = if (updateDescription) description else video.description
+                            val newTags = if (updateTags) {
+                                tags.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                            } else video.tags
+
+                            updateInProgress = true
+                            updateMessage = "Updating selected details..."
+
+                            Thread {
+                                try {
+                                    updateExistingYouTubeVideo(
+                                        accessToken = token,
+                                        existing = video,
+                                        title = newTitle,
+                                        description = newDescription,
+                                        tags = newTags
+                                    )
+
+                                    Handler(Looper.getMainLooper()).post {
+                                        updateInProgress = false
+                                        updateMessage = "Selected video details updated successfully!"
+                                        existingVideo = video.copy(
+                                            title = newTitle,
+                                            description = newDescription,
+                                            tags = newTags
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    Handler(Looper.getMainLooper()).post {
+                                        updateInProgress = false
+                                        updateMessage = e.message ?: "YouTube update failed."
+                                    }
+                                }
+                            }.start()
+                        }
+                    }
+                ) {
+                    if (updateInProgress) {
+                        CircularProgressIndicator(
+                            color = White,
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("UPDATE SELECTED DETAILS ON YOUTUBE")
+                    }
+                }
+
+                if (updateMessage.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        updateMessage,
+                        color = if (updateMessage.contains("successfully", ignoreCase = true))
+                            Color(0xFF75D69C) else Color(0xFFFFC36B),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+Text(
             if (isGujarati) "યુટ્યુબ પર વિડિયો અપલોડ કરો"
             else "UPLOAD VIDEO TO YOUTUBE",
             color = White,
