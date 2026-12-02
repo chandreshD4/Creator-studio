@@ -2,6 +2,8 @@ package com.aarambh.creatorstudio
 
 import android.accounts.Account
 import android.content.Context
+import android.media.MediaMetadataRetriever
+import java.io.File
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -1233,15 +1235,22 @@ private fun uploadYouTubeThumbnail(
     imageUri: Uri
 ) {
     val resolver = context.contentResolver
-    val mimeType = resolver.getType(imageUri)
-        ?: throw IllegalStateException("Could not identify the selected image.")
+    val mimeType = if (imageUri.scheme == "file") {
+        "image/jpeg"
+    } else {
+        resolver.getType(imageUri)
+            ?: throw IllegalStateException("Could not identify the selected image.")
+    }
 
     if (mimeType != "image/jpeg" && mimeType != "image/png") {
         throw IllegalStateException("Please select a JPG or PNG image.")
     }
 
-    val imageBytes = resolver.openInputStream(imageUri)?.use { it.readBytes() }
-        ?: throw IllegalStateException("Could not read the selected image.")
+    val imageBytes = if (imageUri.scheme == "file") {
+        imageUri.path?.let { File(it).readBytes() }
+    } else {
+        resolver.openInputStream(imageUri)?.use { it.readBytes() }
+    } ?: throw IllegalStateException("Could not read the selected image.")
 
     if (imageBytes.isEmpty() || imageBytes.size > 50 * 1024 * 1024) {
         throw IllegalStateException("Image must be non-empty and no larger than 50 MB.")
@@ -1510,7 +1519,32 @@ private fun VideoTypeCard(
 }
 
 
-@Composable
+private fun extractVideoFrame(context: Context, videoUri: Uri): Uri? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, videoUri)
+        val duration = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_DURATION
+        )?.toLongOrNull() ?: 0L
+        val timeUs = (duration / 2L) * 1000L
+        val bitmap = retriever.getFrameAtTime(
+            timeUs,
+            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+        ) ?: return null
+
+        val file = File(context.cacheDir, "video_frame_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { output ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, output)
+        }
+        bitmap.recycle()
+        Uri.fromFile(file)
+    } catch (_: Exception) {
+        null
+    } finally {
+        try { retriever.release() } catch (_: Exception) {}
+    }
+}
+
 private fun AnalysisPage(
     isGujarati: Boolean,
     videoName: String,
@@ -1557,6 +1591,8 @@ private fun AnalysisPage(
     var existingVideoError by remember { mutableStateOf("") }
 
     var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
+    var frameExtracting by remember { mutableStateOf(false) }
+    var frameMessage by remember { mutableStateOf("") }
     var thumbnailRefreshKey by remember(videoUrl) {
         mutableStateOf(System.currentTimeMillis().toString())
     }
@@ -1786,18 +1822,46 @@ private fun AnalysisPage(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(12.dp)
+                ) {
                     Text(
-                        "AI GENERATED",
+                        "VIDEO FRAME",
                         color = White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("✦", color = White, fontSize = 38.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text("AI thumbnail options", color = White, fontSize = 12.sp)
-                    Text("Coming soon", color = White, fontSize = 10.sp)
+                    Button(
+                        enabled = videoUri != null && !frameExtracting &&
+                            !updateInProgress && !uploadInProgress,
+                        onClick = {
+                            val sourceUri = videoUri
+                            if (sourceUri != null) {
+                                frameExtracting = true
+                                frameMessage = ""
+                                Thread {
+                                    val result = extractVideoFrame(context, sourceUri)
+                                    Handler(Looper.getMainLooper()).post {
+                                        frameExtracting = false
+                                        if (result != null) {
+                                            selectedThumbnailUri = result
+                                            frameMessage = "Video frame ready"
+                                        } else {
+                                            frameMessage = "Could not extract video frame"
+                                        }
+                                    }
+                                }.start()
+                            }
+                        }
+                    ) {
+                        Text(if (frameExtracting) "EXTRACTING..." else "GET VIDEO FRAME")
+                    }
+                    if (frameMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(frameMessage, color = White, fontSize = 11.sp)
+                    }
                 }
             }
         }
