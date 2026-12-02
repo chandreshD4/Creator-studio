@@ -1545,6 +1545,7 @@ private fun extractVideoFrame(context: Context, videoUri: Uri): Uri? {
     }
 }
 
+@Composable
 private fun AnalysisPage(
     isGujarati: Boolean,
     videoName: String,
