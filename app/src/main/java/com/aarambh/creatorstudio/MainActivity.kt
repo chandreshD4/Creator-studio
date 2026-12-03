@@ -1519,20 +1519,24 @@ private fun VideoTypeCard(
 }
 
 
-private fun extractVideoFrame(context: Context, videoUri: Uri): Uri? {
+private fun extractVideoFrame(context: Context, videoUri: Uri, frameNumber: Int): Uri? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(context, videoUri)
         val duration = retriever.extractMetadata(
             MediaMetadataRetriever.METADATA_KEY_DURATION
         )?.toLongOrNull() ?: 0L
-        val timeUs = (duration / 2L) * 1000L
+        if (duration <= 0L) return null
+
+        val fractions = listOf(0.15, 0.38, 0.62, 0.85)
+        val fraction = fractions[(frameNumber - 1).coerceIn(0, 3)]
+        val timeUs = (duration * fraction).toLong() * 1000L
         val bitmap = retriever.getFrameAtTime(
             timeUs,
             MediaMetadataRetriever.OPTION_CLOSEST_SYNC
         ) ?: return null
 
-        val file = File(context.cacheDir, "video_frame_${System.currentTimeMillis()}.jpg")
+        val file = File(context.cacheDir, "video_frame_${frameNumber}_${System.currentTimeMillis()}.jpg")
         file.outputStream().use { output ->
             bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, output)
         }
@@ -1594,8 +1598,11 @@ private fun AnalysisPage(
     var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
     var frameExtracting by remember { mutableStateOf(false) }
     var frameMessage by remember { mutableStateOf("") }
+    var frameCycleIndex by remember(videoUri) { mutableStateOf(0) }
+    var selectedFrameNumber by remember { mutableStateOf<Int?>(null) }
     var urlThumbnailLoading by remember { mutableStateOf(false) }
     var urlThumbnailMessage by remember { mutableStateOf("") }
+    var thumbnailRequestId by remember { mutableStateOf(0) }
     val youtubeThumbnailOptions = remember(videoUrl) {
         extractYoutubeVideoId(videoUrl)?.let { getYoutubeThumbnailOptions(it) }.orEmpty()
     }
@@ -1606,7 +1613,9 @@ private fun AnalysisPage(
     val thumbnailPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
+        thumbnailRequestId += 1
         selectedThumbnailUri = uri
+        selectedFrameNumber = null
     }
     var updateTitle by remember { mutableStateOf(true) }
     var updateDescription by remember { mutableStateOf(true) }
@@ -1653,6 +1662,38 @@ private fun AnalysisPage(
             }.start()
         } else {
             existingVideoLoading = false
+        }
+    }
+
+    LaunchedEffect(videoUrl) {
+        thumbnailRequestId += 1
+        val requestId = thumbnailRequestId
+        val imageUrl = youtubeThumbnailOptions.firstOrNull()?.second
+
+        selectedThumbnailUri = null
+        selectedFrameNumber = null
+        urlThumbnailMessage = ""
+
+        if (imageUrl != null) {
+            urlThumbnailLoading = true
+            urlThumbnailMessage = "Loading Standard thumbnail..."
+            Thread {
+                val result = downloadThumbnailToCache(context, imageUrl)
+                Handler(Looper.getMainLooper()).post {
+                    if (requestId == thumbnailRequestId) {
+                        urlThumbnailLoading = false
+                        if (result != null) {
+                            selectedThumbnailUri = result
+                            selectedFrameNumber = null
+                            urlThumbnailMessage = "Standard thumbnail selected"
+                        } else {
+                            urlThumbnailMessage = "Could not download the thumbnail"
+                        }
+                    }
+                }
+            }.start()
+        } else {
+            urlThumbnailLoading = false
         }
     }
 
@@ -1778,6 +1819,22 @@ private fun AnalysisPage(
                                     .fillMaxWidth()
                                     .height(145.dp)
                             )
+                            if (selectedFrameNumber != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .background(Color.White, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        "$selectedFrameNumber",
+                                        color = Color.Black,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                             Text(
                                 "+",
                                 color = White,
@@ -1845,15 +1902,19 @@ private fun AnalysisPage(
                         onClick = {
                             val sourceUri = videoUri
                             if (sourceUri != null) {
+                                val nextFrameNumber = (frameCycleIndex % 4) + 1
                                 frameExtracting = true
                                 frameMessage = ""
                                 Thread {
-                                    val result = extractVideoFrame(context, sourceUri)
+                                    val result = extractVideoFrame(context, sourceUri, nextFrameNumber)
                                     Handler(Looper.getMainLooper()).post {
                                         frameExtracting = false
                                         if (result != null) {
+                                            thumbnailRequestId += 1
+                                            frameCycleIndex = nextFrameNumber
+                                            selectedFrameNumber = nextFrameNumber
                                             selectedThumbnailUri = result
-                                            frameMessage = "Video frame ready"
+                                            frameMessage = "Thumbnail $nextFrameNumber ready"
                                         } else {
                                             frameMessage = "Could not extract video frame"
                                         }
@@ -1872,66 +1933,10 @@ private fun AnalysisPage(
             }
         }
 
-        if (youtubeThumbnailOptions.isNotEmpty()) {
-                Text(
-                    if (isGujarati) "YouTube થંબનેલ વિકલ્પો" else "THUMBNAILS FROM YOUTUBE URL",
-                    color = White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for ((quality, imageUrl) in youtubeThumbnailOptions) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            AsyncImage(
-                                model = imageUrl,
-                                contentDescription = quality,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(78.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(
-                                        enabled = !urlThumbnailLoading &&
-                                            !updateInProgress && !uploadInProgress
-                                    ) {
-                                        urlThumbnailLoading = true
-                                        urlThumbnailMessage = "Downloading $quality..."
-                                        Thread {
-                                            val result = downloadThumbnailToCache(context, imageUrl)
-                                            Handler(Looper.getMainLooper()).post {
-                                                urlThumbnailLoading = false
-                                                if (result != null) {
-                                                    selectedThumbnailUri = result
-                                                    urlThumbnailMessage = "$quality thumbnail selected"
-                                                } else {
-                                                    urlThumbnailMessage = "Could not download this thumbnail"
-                                                }
-                                            }
-                                        }.start()
-                                    }
-                            )
-                            Text(
-                                quality,
-                                color = White,
-                                fontSize = 9.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-                if (urlThumbnailMessage.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(urlThumbnailMessage, color = Muted, fontSize = 11.sp)
-                }
-                Spacer(Modifier.height(16.dp))
-            }
+        if (urlThumbnailMessage.isNotBlank()) {
+            Text(urlThumbnailMessage, color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(16.dp))
+        }
 
             Spacer(Modifier.height(24.dp))
 
@@ -2579,10 +2584,7 @@ private fun uploadVideoToYouTube(
 
 private fun getYoutubeThumbnailOptions(videoId: String): List<Pair<String, String>> {
     return listOf(
-        "Standard quality" to "https://img.youtube.com/vi/$videoId/hqdefault.jpg",
-        "High quality" to "https://img.youtube.com/vi/$videoId/sddefault.jpg",
-        "Medium quality" to "https://img.youtube.com/vi/$videoId/mqdefault.jpg",
-        "Default" to "https://img.youtube.com/vi/$videoId/default.jpg"
+        "Standard quality" to "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
     )
 }
 
