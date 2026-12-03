@@ -1594,6 +1594,11 @@ private fun AnalysisPage(
     var selectedThumbnailUri by remember { mutableStateOf<Uri?>(null) }
     var frameExtracting by remember { mutableStateOf(false) }
     var frameMessage by remember { mutableStateOf("") }
+    var urlThumbnailLoading by remember { mutableStateOf(false) }
+    var urlThumbnailMessage by remember { mutableStateOf("") }
+    val youtubeThumbnailOptions = remember(videoUrl) {
+        extractYoutubeVideoId(videoUrl)?.let { getYoutubeThumbnailOptions(it) }.orEmpty()
+    }
     var thumbnailRefreshKey by remember(videoUrl) {
         mutableStateOf(System.currentTimeMillis().toString())
     }
@@ -1867,7 +1872,68 @@ private fun AnalysisPage(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        if (youtubeThumbnailOptions.isNotEmpty()) {
+                Text(
+                    if (isGujarati) "YouTube થંબનેલ વિકલ્પો" else "THUMBNAILS FROM YOUTUBE URL",
+                    color = White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for ((quality, imageUrl) in youtubeThumbnailOptions) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AsyncImage(
+                                model = imageUrl,
+                                contentDescription = quality,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(
+                                        enabled = !urlThumbnailLoading &&
+                                            !updateInProgress && !uploadInProgress
+                                    ) {
+                                        urlThumbnailLoading = true
+                                        urlThumbnailMessage = "Downloading $quality..."
+                                        Thread {
+                                            val result = downloadThumbnailToCache(context, imageUrl)
+                                            Handler(Looper.getMainLooper()).post {
+                                                urlThumbnailLoading = false
+                                                if (result != null) {
+                                                    selectedThumbnailUri = result
+                                                    urlThumbnailMessage = "$quality thumbnail selected"
+                                                } else {
+                                                    urlThumbnailMessage = "Could not download this thumbnail"
+                                                }
+                                            }
+                                        }.start()
+                                    }
+                            )
+                            Text(
+                                quality,
+                                color = White,
+                                fontSize = 9.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                if (urlThumbnailMessage.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(urlThumbnailMessage, color = Muted, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            Spacer(Modifier.height(24.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2509,6 +2575,37 @@ private fun uploadVideoToYouTube(
     throw IllegalStateException(
         "Upload ended without a YouTube video ID."
     )
+}
+
+private fun getYoutubeThumbnailOptions(videoId: String): List<Pair<String, String>> {
+    return listOf(
+        "Standard quality" to "https://img.youtube.com/vi/$videoId/hqdefault.jpg",
+        "High quality" to "https://img.youtube.com/vi/$videoId/sddefault.jpg",
+        "Medium quality" to "https://img.youtube.com/vi/$videoId/mqdefault.jpg",
+        "Default" to "https://img.youtube.com/vi/$videoId/default.jpg"
+    )
+}
+
+private fun downloadThumbnailToCache(context: Context, imageUrl: String): Uri? {
+    return try {
+        val connection = URL(imageUrl).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+        connection.requestMethod = "GET"
+
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val file = File(context.cacheDir, "youtube_thumbnail_${System.currentTimeMillis()}.jpg")
+            connection.inputStream.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            Uri.fromFile(file)
+        } finally {
+            connection.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private fun extractYoutubeVideoId(rawUrl: String): String? {
