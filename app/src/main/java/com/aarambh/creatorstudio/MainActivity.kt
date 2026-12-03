@@ -2236,8 +2236,9 @@ Text(
                 val uploadTitle = title.trim()
                 val uploadDescription = description
                 val uploadTags = tags.split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    val thumbnailUri = selectedThumbnailUri
 
                 if (uri != null && !token.isNullOrBlank()) {
                     if (uploadTitle.isBlank()) {
@@ -2263,12 +2264,31 @@ Text(
                                     }
                                 }
 
-                                Handler(Looper.getMainLooper()).post {
-                                    uploadInProgress = false
-                                    uploadProgress = 100
-                                    uploadedVideoId = videoId
-                                    uploadMessage = "Upload completed successfully!"
+                                var finalMessage = "Upload completed successfully!"
+
+                            if (thumbnailUri != null) {
+                                try {
+                                    uploadYouTubeThumbnail(
+                                        context = context,
+                                        accessToken = token,
+                                        videoId = videoId,
+                                        imageUri = thumbnailUri
+                                    )
+                                    finalMessage =
+                                        "Video and thumbnail uploaded successfully!"
+                                } catch (thumbnailError: Exception) {
+                                    finalMessage =
+                                        "Video uploaded, but thumbnail failed: " +
+                                            (thumbnailError.message ?: "Please try again.")
                                 }
+                            }
+
+                            Handler(Looper.getMainLooper()).post {
+                                uploadInProgress = false
+                                uploadProgress = 100
+                                uploadedVideoId = videoId
+                                uploadMessage = finalMessage
+                            }
                             } catch (e: Exception) {
                                 Handler(Looper.getMainLooper()).post {
                                     uploadInProgress = false
