@@ -482,7 +482,7 @@ private fun HomePage(
                 )
 
                 TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onLogoClick) {
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onLogoClick) {
                     Text(
                         if (isGujarati) "એકાઉન્ટ બદલો" else "Switch Account",
                         color = Pink,
@@ -706,7 +706,7 @@ private fun AccountDashboardPage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
                 Text("←", color = Color.Black, fontSize = 23.sp)
             }
 
@@ -719,7 +719,7 @@ private fun AccountDashboardPage(
             )
 
             TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                 onClick = onConnect,
                 enabled = !authInProgress
             ) {
@@ -766,7 +766,7 @@ private fun AccountDashboardPage(
                     Spacer(Modifier.height(16.dp))
 
                     TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                         onClick = onConnect,
                         enabled = !authInProgress
                     ) {
@@ -867,7 +867,7 @@ private fun AccountDashboardPage(
                     Spacer(Modifier.height(12.dp))
 
                     TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                         onClick = { onDisconnect(account.email) },
                         enabled = !authInProgress
                     ) {
@@ -1818,7 +1818,7 @@ private fun AnalysisPage(
             .padding(20.dp)
     ) {
         TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
             Text(
                 if (isGujarati) "← પાછા જાઓ" else "← BACK",
                 color = Pink
@@ -2067,7 +2067,7 @@ private fun AnalysisPage(
             )
 
             TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("Video Title", title) }) {
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("Video Title", title) }) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
             }
         }
@@ -2098,7 +2098,7 @@ private fun AnalysisPage(
             )
 
             TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                 onClick = { copyText("Video Description", description) }
             ) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
@@ -2131,7 +2131,7 @@ private fun AnalysisPage(
             )
 
             TextButton(
-                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("YouTube Tags", tags) }) {
+                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("YouTube Tags", tags) }) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
             }
         }
