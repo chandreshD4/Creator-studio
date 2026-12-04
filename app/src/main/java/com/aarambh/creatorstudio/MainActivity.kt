@@ -121,6 +121,7 @@ private val Pink = Color(0xFFE83E70)
 private val Blue = Color(0xFF3478F6)
 private val White = Color(0xFFFFFFFF)
 private val Muted = Color(0xFFB8B8C2)
+private val ProgressGreen = Color(0xFF39C979)
 
 @Composable
 fun KhushalBlogApp() {
@@ -199,9 +200,14 @@ fun KhushalBlogApp() {
             selectedVideo = uri
             selectedVideoName = getVideoName(context, uri)
             errorMessage = ""
+            Thread {
+                val detectedType = detectLocalVideoType(context, uri)
+                Handler(Looper.getMainLooper()).post {
+                    videoType = detectedType
+                }
+            }.start()
         }
     }
-
     val connectGoogleAccount: () -> Unit = {
         authInProgress = true
         authMessage = ""
@@ -334,10 +340,11 @@ fun KhushalBlogApp() {
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Pink,
-            background = AppBackground,
-            surface = CardBackground
-        )
+        primary = White,
+        onPrimary = Color.Black,
+        background = AppBackground,
+        surface = CardBackground
+    )
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -474,7 +481,8 @@ private fun HomePage(
                     fontSize = 11.sp
                 )
 
-                TextButton(onClick = onLogoClick) {
+                TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onLogoClick) {
                     Text(
                         if (isGujarati) "એકાઉન્ટ બદલો" else "Switch Account",
                         color = Pink,
@@ -486,6 +494,7 @@ private fun HomePage(
 
             Box {
                 IconButton(
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = White, contentColor = Color.Black),
                     onClick = {
                         languageMenuExpanded = true
                     }
@@ -617,13 +626,14 @@ private fun HomePage(
                 modifier = Modifier.size(54.dp),
                 shape = RoundedCornerShape(15.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = Pink
+                    containerColor = White,
+                    contentColor = Color.Black
                 )
             ) {
                 Text(
                     "+",
                     fontSize = 30.sp,
-                    color = White
+                    color = Color.Black
                 )
             }
         }
@@ -656,14 +666,12 @@ private fun HomePage(
                 .fillMaxWidth()
                 .height(55.dp),
             shape = RoundedCornerShape(15.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Pink
-            )
+            colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
         ) {
             Text(
                 if (isGujarati) "વિડિયો પ્રોસેસ કરો"
                 else "PROCESS VIDEO",
-                color = White,
+                color = Color.Black,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
@@ -697,8 +705,9 @@ private fun AccountDashboardPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onBack) {
-                Text("←", color = White, fontSize = 23.sp)
+            TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
+                Text("←", color = Color.Black, fontSize = 23.sp)
             }
 
             Text(
@@ -710,6 +719,7 @@ private fun AccountDashboardPage(
             )
 
             TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                 onClick = onConnect,
                 enabled = !authInProgress
             ) {
@@ -756,6 +766,7 @@ private fun AccountDashboardPage(
                     Spacer(Modifier.height(16.dp))
 
                     TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                         onClick = onConnect,
                         enabled = !authInProgress
                     ) {
@@ -856,6 +867,7 @@ private fun AccountDashboardPage(
                     Spacer(Modifier.height(12.dp))
 
                     TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                         onClick = { onDisconnect(account.email) },
                         enabled = !authInProgress
                     ) {
@@ -1411,6 +1423,7 @@ private fun VideoPreviewBox(
             ) {
                 Text("PREVIEW", color = White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 IconButton(
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = White, contentColor = Color.Black),
                     onClick = onClearPreview,
                     modifier = Modifier.size(36.dp)
                 ) {
@@ -1570,20 +1583,47 @@ private fun VideoTypeCard(
         onClick = onClick,
         modifier = modifier.height(54.dp),
         shape = RoundedCornerShape(13.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) Pink else CardBackground
-        ),
+        colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black),
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
         Text(
             title,
-            color = White,
+            color = Color.Black,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
     }
 }
 
+
+private fun detectLocalVideoType(context: Context, videoUri: Uri): String {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, videoUri)
+        val duration = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_DURATION
+        )?.toLongOrNull() ?: return "long"
+        var width = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH
+        )?.toIntOrNull() ?: return "long"
+        var height = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT
+        )?.toIntOrNull() ?: return "long"
+        val rotation = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+        )?.toIntOrNull() ?: 0
+        if (rotation == 90 || rotation == 270) {
+            val temp = width
+            width = height
+            height = temp
+        }
+        if (duration <= 180_000L && height >= width) "short" else "long"
+    } catch (_: Exception) {
+        "long"
+    } finally {
+        try { retriever.release() } catch (_: Exception) {}
+    }
+}
 
 private fun extractVideoFrame(context: Context, videoUri: Uri, frameNumber: Int): Uri? {
     val retriever = MediaMetadataRetriever()
@@ -1777,7 +1817,8 @@ private fun AnalysisPage(
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        TextButton(onClick = onBack) {
+        TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
             Text(
                 if (isGujarati) "← પાછા જાઓ" else "← BACK",
                 color = Pink
@@ -1818,14 +1859,26 @@ private fun AnalysisPage(
 
         Spacer(Modifier.height(22.dp))
 
-        Text(
-            if (isGujarati) "થંબનેલ આઇડિયા" else "THUMBNAIL IDEAS",
-            color = White,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                if (isGujarati) "થંબનેલ આઇડિયા" else "THUMBNAIL IDEAS",
+                color = White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Button(
+                enabled = !updateInProgress && !uploadInProgress,
+                onClick = { thumbnailPicker.launch("image/*") },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text("SELECT", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1857,11 +1910,11 @@ private fun AnalysisPage(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(245.dp)
+                    .height(190.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF713B9B), Color(0xFFE83E70))
+                            listOf(Color(0xFF6B354A), Color(0xFFB94A68))
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -1874,16 +1927,17 @@ private fun AnalysisPage(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(165.dp),
+                            .height(120.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (selectedThumbnailUri != null) {
                             AsyncImage(
                                 model = selectedThumbnailUri,
-                                contentDescription = "Selected gallery thumbnail",
+                                contentDescription = "Selected thumbnail preview",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(145.dp)
+                                    .height(110.dp)
                             )
                             if (selectedFrameNumber != null) {
                                 Box(
@@ -1927,26 +1981,17 @@ private fun AnalysisPage(
                             )
                         }
                     }
-                    if (selectedThumbnailUri == null) {
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !updateInProgress && !uploadInProgress,
-                            onClick = { thumbnailPicker.launch("image/*") }
-                        ) {
-                            Text("GALLERY")
-                        }
-                    }
                 }
             }
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(245.dp)
+                    .height(190.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF176A91), Color(0xFF3478F6))
+                            listOf(Color(0xFF24546A), Color(0xFF397E91))
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -1989,7 +2034,7 @@ private fun AnalysisPage(
                             }
                         }
                     ) {
-                        Text(if (frameExtracting) "EXTRACTING..." else "GET VIDEO FRAME")
+                        Text(if (frameExtracting) "EXTRACTING..." else "CAPTURE FRAME")
                     }
                     if (frameMessage.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -2021,7 +2066,8 @@ private fun AnalysisPage(
                 modifier = Modifier.weight(1f)
             )
 
-            TextButton(onClick = { copyText("Video Title", title) }) {
+            TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("Video Title", title) }) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
             }
         }
@@ -2052,6 +2098,7 @@ private fun AnalysisPage(
             )
 
             TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                 onClick = { copyText("Video Description", description) }
             ) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
@@ -2083,7 +2130,8 @@ private fun AnalysisPage(
                 modifier = Modifier.weight(1f)
             )
 
-            TextButton(onClick = { copyText("YouTube Tags", tags) }) {
+            TextButton(
+                colors = TextButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("YouTube Tags", tags) }) {
                 Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
             }
         }
@@ -2115,7 +2163,7 @@ private fun AnalysisPage(
                 videoUrl.isBlank() -> Text("Enter a YouTube video URL on the previous screen.", color = Muted, fontSize = 12.sp)
                 extractYoutubeVideoId(videoUrl) == null -> Text("Please enter a valid YouTube video URL.", color = Color(0xFFFFC36B), fontSize = 12.sp)
                 existingVideoLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = Pink, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = ProgressGreen, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("Loading your existing video details...", color = Muted, fontSize = 12.sp)
                 }
@@ -2245,7 +2293,7 @@ private fun AnalysisPage(
                   ) {
                       if (updateInProgress) {
                           CircularProgressIndicator(
-                              color = White,
+                                color = ProgressGreen,
                               modifier = Modifier.size(18.dp),
                               strokeWidth = 2.dp
                           )
@@ -2293,6 +2341,13 @@ Text(
 
         Button(
             modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(0.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF26352D),
+                contentColor = Color.White,
+                disabledContainerColor = Color(0xFF26352D),
+                disabledContentColor = Color.White
+            ),
             enabled = !uploadInProgress &&
                 videoUri != null &&
                 !accessToken.isNullOrBlank(),
@@ -2379,12 +2434,36 @@ Text(
                 }
             }
         ) {
-            Text(
-                if (uploadInProgress) "UPLOADING $uploadProgress%"
-                else "UPLOAD TO YOUTUBE"
-            )
+            val showProgress = uploadInProgress || uploadedVideoId.isNotBlank()
+            val progressFraction = (uploadProgress / 100f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (showProgress) Color(0xFF26352D) else White),
+                contentAlignment = Alignment.Center
+            ) {
+                if (showProgress) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFraction)
+                            .fillMaxHeight()
+                            .background(ProgressGreen)
+                            .align(Alignment.CenterStart)
+                    )
+                }
+                Text(
+                    when {
+                        uploadInProgress -> "UPLOADING $uploadProgress%"
+                        uploadedVideoId.isNotBlank() -> "UPLOAD COMPLETE 100%"
+                        else -> "UPLOAD TO YOUTUBE"
+                    },
+                    color = if (showProgress) Color.White else Color.Black,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-
         if (uploadMessage.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(
@@ -2400,15 +2479,12 @@ Text(
                 "https://www.youtube.com/watch?v=$uploadedVideoId"
 
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Tap here to copy your YouTube video link",
-                modifier = Modifier.clickable {
-                    copyText("YouTube video URL", uploadedUrl)
-                },
-                color = Pink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Button(
+                onClick = { copyText("YouTube video URL", uploadedUrl) },
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
+            ) {
+                Text("COPY", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
         }
 
         Spacer(Modifier.height(20.dp))
