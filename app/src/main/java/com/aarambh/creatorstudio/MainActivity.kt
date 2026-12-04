@@ -1228,6 +1228,72 @@ private fun updateExistingYouTubeVideo(
 }
 
 
+private fun waitForYouTubeVideoProcessing(
+    accessToken: String,
+    videoId: String
+) {
+    val maxAttempts = 180
+
+    repeat(maxAttempts) { attempt ->
+        val apiUrl =
+            "https://www.googleapis.com/youtube/v3/videos" +
+                "?part=processingDetails&id=${Uri.encode(videoId)}"
+
+        val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+        val status = try {
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+            if (responseCode !in 200..299) {
+                val message = try {
+                    JSONObject(body).optJSONObject("error")
+                        ?.optString("message")?.takeIf { it.isNotBlank() }
+                } catch (_: Exception) {
+                    null
+                }
+                throw IllegalStateException(
+                    message ?: "Could not check YouTube processing status ($responseCode)."
+                )
+            }
+
+            val items = JSONObject(body).optJSONArray("items")
+            items?.optJSONObject(0)
+                ?.optJSONObject("processingDetails")
+                ?.optString("processingStatus")
+                .orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+
+        when (status) {
+            "succeeded" -> return
+            "failed", "terminated" -> throw IllegalStateException(
+                "YouTube could not process this Short. Thumbnail was not applied."
+            )
+        }
+
+        if (attempt < maxAttempts - 1) {
+            Thread.sleep(10000)
+        }
+    }
+
+    throw IllegalStateException(
+        "YouTube processing is taking too long. Video uploaded, but thumbnail was not applied."
+    )
+}
+
+
 private fun uploadYouTubeThumbnail(
     context: Context,
     accessToken: String,
@@ -2239,6 +2305,7 @@ Text(
                         .map { it.trim() }
                         .filter { it.isNotBlank() }
                     val thumbnailUri = selectedThumbnailUri
+                    val selectedVideoType = videoType
 
                 if (uri != null && !token.isNullOrBlank()) {
                     if (uploadTitle.isBlank()) {
@@ -2268,6 +2335,17 @@ Text(
 
                             if (thumbnailUri != null) {
                                 try {
+                                    if (selectedVideoType == "short") {
+                                        Handler(Looper.getMainLooper()).post {
+                                            uploadMessage =
+                                                "Waiting for YouTube Shorts processing..."
+                                        }
+                                        waitForYouTubeVideoProcessing(
+                                            accessToken = token,
+                                            videoId = videoId
+                                        )
+                                    }
+
                                     uploadYouTubeThumbnail(
                                         context = context,
                                         accessToken = token,
