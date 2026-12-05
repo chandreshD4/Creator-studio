@@ -1,7 +1,24 @@
 package com.aarambh.creatorstudio
 
 import android.accounts.Account
+import androidx.work.WorkerParameters
+import androidx.work.Worker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkManager
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.workDataOf
+import androidx.lifecycle.Observer
+import androidx.compose.runtime.DisposableEffect
+import java.util.UUID
+import androidx.work.Data
+import androidx.core.app.NotificationCompat
+import android.os.Build
+import android.content.pm.ServiceInfo
+import android.app.NotificationManager
+import android.app.NotificationChannel
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import java.io.File
 import android.net.Uri
@@ -196,6 +213,13 @@ fun KhushalBlogApp() {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+                        try {
+                            context.contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        } catch (_: SecurityException) {
+                        }
             videoUrl = ""
             selectedVideo = uri
             selectedVideoName = getVideoName(context, uri)
@@ -1679,6 +1703,20 @@ private fun AnalysisPage(
     var uploadMessage by remember { mutableStateOf("") }
     var uploadedVideoId by remember { mutableStateOf("") }
 
+    val workPrefs = remember {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+    var activeWorkId by remember {
+        mutableStateOf(
+            workPrefs.getString("work_id", null)?.let {
+                runCatching { UUID.fromString(it) }.getOrNull()
+            }
+        )
+    }
+    var activeWorkMode by remember {
+        mutableStateOf(workPrefs.getString("work_mode", "").orEmpty())
+    }
+
 
     var title by remember(videoName, videoUrl) {
         mutableStateOf(videoName.ifBlank { "My YouTube Video" })
@@ -1715,10 +1753,20 @@ private fun AnalysisPage(
     var thumbnailRefreshKey by remember(videoUrl) {
         mutableStateOf(System.currentTimeMillis().toString())
     }
+    var videoRefreshKey by remember(videoUrl) { mutableStateOf(0) }
 
     val thumbnailPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+            }
+        }
         thumbnailRequestId += 1
         selectedThumbnailUri = uri
         selectedFrameNumber = null
@@ -1730,14 +1778,111 @@ private fun AnalysisPage(
     var updateInProgress by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf("") }
 
+    DisposableEffect(activeWorkId) {
+        val workId = activeWorkId
+        if (workId == null) {
+            onDispose { }
+        } else {
+            val observer = Observer<WorkInfo?> { info ->
+                if (info != null) {
+                    when (info.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                            if (activeWorkMode == "upload") {
+                                uploadInProgress = true
+                                uploadMessage = "Waiting for background upload..."
+                            } else if (activeWorkMode == "update") {
+                                updateInProgress = true
+                                updateMessage = "Waiting for background update..."
+                            }
+                        }
+                        WorkInfo.State.RUNNING -> {
+                            if (activeWorkMode == "upload") {
+                                uploadInProgress = true
+                                uploadProgress = info.progress.getInt(
+                                    YouTubeBackgroundWorker.KEY_PROGRESS, uploadProgress
+                                )
+                                uploadMessage = "Uploading in background..."
+                            } else if (activeWorkMode == "update") {
+                                updateInProgress = true
+                                updateMessage = "Updating in background..."
+                            }
+                        }
+                        WorkInfo.State.SUCCEEDED -> {
+                            val resultId = info.outputData.getString(
+                                YouTubeBackgroundWorker.KEY_RESULT_VIDEO_ID
+                            ).orEmpty()
+                            val error = info.outputData.getString(
+                                YouTubeBackgroundWorker.KEY_ERROR
+                            ).orEmpty()
+                            if (activeWorkMode == "upload") {
+                                uploadInProgress = false
+                                if (resultId.isNotBlank()) {
+                                    uploadedVideoId = resultId
+                                    uploadProgress = 100
+                                }
+                                uploadMessage = error.ifBlank {
+                                    "Upload completed successfully!"
+                                }
+                            } else if (activeWorkMode == "update") {
+                                updateInProgress = false
+                                updateMessage = error.ifBlank {
+                                    "Selected video details updated successfully!"
+                                }
+                                if (error.isBlank()) {
+                                    videoRefreshKey += 1
+                                }
+                            }
+                            workPrefs.edit()
+                                .remove("work_id")
+                                .remove("work_mode")
+                                .apply()
+                            activeWorkId = null
+                            activeWorkMode = ""
+                        }
+                        WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
+                            val error = info.outputData.getString(
+                                YouTubeBackgroundWorker.KEY_ERROR
+                            ) ?: "Background task failed. Please try again."
+                            if (activeWorkMode == "upload") {
+                                uploadInProgress = false
+                                uploadMessage = error
+                            } else if (activeWorkMode == "update") {
+                                updateInProgress = false
+                                updateMessage = error
+                            }
+                            workPrefs.edit()
+                                .remove("work_id")
+                                .remove("work_mode")
+                                .apply()
+                            activeWorkId = null
+                            activeWorkMode = ""
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            WorkManager.getInstance(context)
+                .getWorkInfoByIdLiveData(workId)
+                .observeForever(observer)
+            onDispose {
+                WorkManager.getInstance(context)
+                    .getWorkInfoByIdLiveData(workId)
+                    .removeObserver(observer)
+            }
+        }
+    }
+
     LaunchedEffect(videoUrl, accessToken, expectedChannelId) {
+        updateMessage = ""
+    }
+
+    LaunchedEffect(videoUrl, accessToken, expectedChannelId, videoRefreshKey) {
         val videoId = extractYoutubeVideoId(videoUrl)
         val token = accessToken
         val channelId = expectedChannelId
 
         existingVideo = null
         existingVideoError = ""
-        updateMessage = ""
         selectedThumbnailUri = null
 
         if (videoId != null && !token.isNullOrBlank() && !channelId.isNullOrBlank()) {
@@ -1872,7 +2017,7 @@ private fun AnalysisPage(
             )
             Button(
                 enabled = !updateInProgress && !uploadInProgress,
-                onClick = { thumbnailPicker.launch("image/*") },
+                onClick = { thumbnailPicker.launch(arrayOf("image/*")) },
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 Text("SELECT", color = Color.Black, fontWeight = FontWeight.Bold)
@@ -1965,7 +2110,7 @@ private fun AnalysisPage(
                                     .clickable(
                                         enabled = !updateInProgress && !uploadInProgress
                                     ) {
-                                        thumbnailPicker.launch("image/*")
+                                        thumbnailPicker.launch(arrayOf("image/*"))
                                     }
                             )
                         } else {
@@ -1976,7 +2121,7 @@ private fun AnalysisPage(
                                 modifier = Modifier.clickable(
                                     enabled = !updateInProgress && !uploadInProgress
                                 ) {
-                                    thumbnailPicker.launch("image/*")
+                                    thumbnailPicker.launch(arrayOf("image/*"))
                                 }
                             )
                         }
@@ -2194,7 +2339,8 @@ private fun AnalysisPage(
                   Button(
                       modifier = Modifier.fillMaxWidth(),
                       enabled = !updateInProgress &&
-                          !uploadInProgress &&
+                            !uploadInProgress &&
+                            activeWorkId == null &&
                           !accessToken.isNullOrBlank() &&
                           (updateTitle || updateDescription || updateTags ||
                               selectedThumbnailUri != null),
@@ -2225,69 +2371,35 @@ private fun AnalysisPage(
                                       video.tags
                                   }
 
-                              updateInProgress = true
-                              updateMessage = "Updating selected changes..."
+                              updateMessage = "Preparing background update..."
 
-                              Thread {
-                                  var metadataUpdated = false
-                                  try {
-                                      if (metadataSelected) {
-                                          updateExistingYouTubeVideo(
-                                              accessToken = token,
-                                              existing = video,
-                                              title = newTitle,
-                                              description = newDescription,
-                                              tags = newTags
-                                          )
-                                          metadataUpdated = true
-                                      }
+                                val requestData = workDataOf(
+                                    YouTubeBackgroundWorker.KEY_MODE to "update",
+                                    YouTubeBackgroundWorker.KEY_TOKEN to token,
+                                    YouTubeBackgroundWorker.KEY_VIDEO_ID to video.id,
+                                    YouTubeBackgroundWorker.KEY_CHANNEL_ID to video.channelId,
+                                    YouTubeBackgroundWorker.KEY_UPDATE_TITLE to updateTitle,
+                                    YouTubeBackgroundWorker.KEY_UPDATE_DESCRIPTION to updateDescription,
+                                    YouTubeBackgroundWorker.KEY_UPDATE_TAGS to updateTags,
+                                    YouTubeBackgroundWorker.KEY_TITLE to newTitle,
+                                    YouTubeBackgroundWorker.KEY_DESCRIPTION to newDescription,
+                                    YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(newTags).toString(),
+                                    YouTubeBackgroundWorker.KEY_THUMBNAIL_URI to selectedImage?.toString()
+                                )
 
-                                      if (selectedImage != null) {
-                                          uploadYouTubeThumbnail(
-                                              context = context,
-                                              accessToken = token,
-                                              videoId = video.id,
-                                              imageUri = selectedImage
-                                          )
-                                      }
+                                val request = OneTimeWorkRequestBuilder<YouTubeBackgroundWorker>()
+                                    .setInputData(requestData)
+                                    .addTag("youtube_background_task")
+                                    .build()
 
-                                      val refreshedVideo =
-                                          fetchExistingYouTubeVideo(
-                                              accessToken = token,
-                                              videoId = video.id,
-                                              expectedChannelId = video.channelId
-                                          )
-
-                                      Handler(Looper.getMainLooper()).post {
-                                          existingVideo = refreshedVideo
-                                          title = refreshedVideo.title
-                                          description = refreshedVideo.description
-                                          tags = refreshedVideo.tags.joinToString(", ")
-                                          selectedThumbnailUri = null
-                                          thumbnailRefreshKey = System.currentTimeMillis().toString()
-                                          updateInProgress = false
-                                          updateMessage = when {
-                                              metadataSelected && selectedImage != null ->
-                                                  "Video details and thumbnail updated successfully!"
-                                              selectedImage != null ->
-                                                  "Thumbnail updated successfully!"
-                                              else ->
-                                                  "Selected video details updated successfully!"
-                                          }
-                                      }
-                                  } catch (e: Exception) {
-                                      Handler(Looper.getMainLooper()).post {
-                                          updateInProgress = false
-                                          updateMessage =
-                                              if (metadataUpdated && selectedImage != null) {
-                                                  "Video details updated, but thumbnail update failed: " +
-                                                      (e.message ?: "Unknown error")
-                                              } else {
-                                                  e.message ?: "YouTube update failed."
-                                              }
-                                      }
-                                  }
-                              }.start()
+                                activeWorkMode = "update"
+                                workPrefs.edit()
+                                    .putString("work_id", request.id.toString())
+                                    .putString("work_mode", "update")
+                                    .apply()
+                                updateInProgress = true
+                                activeWorkId = request.id
+                                WorkManager.getInstance(context).enqueue(request)
                           }
                       }
                   ) {
@@ -2313,6 +2425,7 @@ private fun AnalysisPage(
                 }
             }
 
+        if (existingVideo == null) {
             Spacer(Modifier.height(24.dp))
 
 Text(
@@ -2349,7 +2462,9 @@ Text(
                 disabledContentColor = Color.White
             ),
             enabled = !uploadInProgress &&
-                videoUri != null &&
+                            !updateInProgress &&
+                            activeWorkId == null &&
+                            videoUri != null &&
                 !accessToken.isNullOrBlank(),
             onClick = {
                 val uri = videoUri
@@ -2371,65 +2486,32 @@ Text(
                         uploadMessage = "Preparing upload..."
                         uploadedVideoId = ""
 
-                        Thread {
-                            try {
-                                val videoId = uploadVideoToYouTube(
-                                    context = context,
-                                    videoUri = uri,
-                                    accessToken = token,
-                                    title = uploadTitle,
-                                    description = uploadDescription,
-                                    tags = uploadTags
-                                ) { progress ->
-                                    Handler(Looper.getMainLooper()).post {
-                                        uploadProgress = progress
-                                    }
-                                }
+                        val requestData = workDataOf(
+                                    YouTubeBackgroundWorker.KEY_MODE to "upload",
+                                    YouTubeBackgroundWorker.KEY_VIDEO_URI to uri.toString(),
+                                    YouTubeBackgroundWorker.KEY_TOKEN to token,
+                                    YouTubeBackgroundWorker.KEY_TITLE to uploadTitle,
+                                    YouTubeBackgroundWorker.KEY_DESCRIPTION to uploadDescription,
+                                    YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(uploadTags).toString(),
+                                    YouTubeBackgroundWorker.KEY_VIDEO_TYPE to selectedVideoType,
+                                    YouTubeBackgroundWorker.KEY_THUMBNAIL_URI to thumbnailUri?.toString()
+                                )
 
-                                var finalMessage = "Upload completed successfully!"
+                                val request = OneTimeWorkRequestBuilder<YouTubeBackgroundWorker>()
+                                    .setInputData(requestData)
+                                    .addTag("youtube_background_task")
+                                    .build()
 
-                            if (thumbnailUri != null) {
-                                try {
-                                    if (selectedVideoType == "short") {
-                                        Handler(Looper.getMainLooper()).post {
-                                            uploadMessage =
-                                                "Waiting for YouTube Shorts processing..."
-                                        }
-                                        waitForYouTubeVideoProcessing(
-                                            accessToken = token,
-                                            videoId = videoId
-                                        )
-                                    }
-
-                                    uploadYouTubeThumbnail(
-                                        context = context,
-                                        accessToken = token,
-                                        videoId = videoId,
-                                        imageUri = thumbnailUri
-                                    )
-                                    finalMessage =
-                                        "Video and thumbnail uploaded successfully!"
-                                } catch (thumbnailError: Exception) {
-                                    finalMessage =
-                                        "Video uploaded, but thumbnail failed: " +
-                                            (thumbnailError.message ?: "Please try again.")
-                                }
-                            }
-
-                            Handler(Looper.getMainLooper()).post {
-                                uploadInProgress = false
-                                uploadProgress = 100
-                                uploadedVideoId = videoId
-                                uploadMessage = finalMessage
-                            }
-                            } catch (e: Exception) {
-                                Handler(Looper.getMainLooper()).post {
-                                    uploadInProgress = false
-                                    uploadMessage = e.message
-                                        ?: "Upload failed. Please try again."
-                                }
-                            }
-                        }.start()
+                                uploadProgress = 0
+                                uploadMessage = "Preparing background upload..."
+                                activeWorkMode = "upload"
+                                workPrefs.edit()
+                                    .putString("work_id", request.id.toString())
+                                    .putString("work_mode", "upload")
+                                    .apply()
+                                uploadInProgress = true
+                                activeWorkId = request.id
+                                WorkManager.getInstance(context).enqueue(request)
                     }
                 }
             }
@@ -2496,6 +2578,8 @@ Text(
         )
 
         Spacer(Modifier.height(20.dp))
+        }
+
     }
 }
 
@@ -2782,6 +2866,207 @@ private fun downloadThumbnailToCache(context: Context, imageUrl: String): Uri? {
     } catch (_: Exception) {
         null
     }
+}
+
+
+class YouTubeBackgroundWorker(
+    context: Context,
+    params: WorkerParameters
+) : Worker(context, params) {
+
+    companion object {
+        const val KEY_MODE = "mode"
+        const val KEY_VIDEO_URI = "video_uri"
+        const val KEY_THUMBNAIL_URI = "thumbnail_uri"
+        const val KEY_TOKEN = "access_token"
+        const val KEY_TITLE = "title"
+        const val KEY_DESCRIPTION = "description"
+        const val KEY_TAGS = "tags"
+        const val KEY_VIDEO_TYPE = "video_type"
+        const val KEY_VIDEO_ID = "video_id"
+        const val KEY_CHANNEL_ID = "channel_id"
+        const val KEY_UPDATE_TITLE = "update_title"
+        const val KEY_UPDATE_DESCRIPTION = "update_description"
+        const val KEY_UPDATE_TAGS = "update_tags"
+        const val KEY_PROGRESS = "progress"
+        const val KEY_RESULT_VIDEO_ID = "result_video_id"
+        const val KEY_ERROR = "error"
+
+        private const val CHANNEL_ID = "youtube_background_tasks"
+        private const val NOTIFICATION_ID = 7314
+    }
+
+    private fun foregroundInfo(message: String, progress: Int? = null): ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
+            as NotificationManager
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "YouTube uploads and updates",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+
+        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("KHUSHAL BLOG")
+            .setContentText(message)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+
+        if (progress == null) {
+            builder.setProgress(0, 0, true)
+        } else {
+            builder.setProgress(100, progress.coerceIn(0, 100), false)
+        }
+
+        val notification = builder.build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
+    override fun doWork(): Result {
+        val token = inputData.getString(KEY_TOKEN)
+            ?: return Result.failure(errorData("Google access token is missing."))
+
+        return try {
+            setForegroundAsync(foregroundInfo("Preparing YouTube task...")).get()
+
+            when (inputData.getString(KEY_MODE)) {
+                "upload" -> performUpload(token)
+                "update" -> performUpdate(token)
+                else -> Result.failure(errorData("Unknown YouTube task."))
+            }
+        } catch (e: Exception) {
+            Result.failure(errorData(e.message ?: "YouTube task failed."))
+        }
+    }
+
+    private fun performUpload(token: String): Result {
+        val uri = inputData.getString(KEY_VIDEO_URI)?.let(Uri::parse)
+            ?: return Result.failure(errorData("Selected video is unavailable."))
+
+        val title = inputData.getString(KEY_TITLE).orEmpty()
+        if (title.isBlank()) return Result.failure(errorData("Please enter a video title."))
+
+        val description = inputData.getString(KEY_DESCRIPTION).orEmpty()
+        val tags = try {
+            val array = org.json.JSONArray(inputData.getString(KEY_TAGS).orEmpty())
+            List(array.length()) { array.optString(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val videoType = inputData.getString(KEY_VIDEO_TYPE).orEmpty()
+        val thumbnailUri = inputData.getString(KEY_THUMBNAIL_URI)?.let(Uri::parse)
+
+        val videoId = uploadVideoToYouTube(
+            context = applicationContext,
+            videoUri = uri,
+            accessToken = token,
+            title = title,
+            description = description,
+            tags = tags
+        ) { percent ->
+            setProgressAsync(Data.Builder().putInt(KEY_PROGRESS, percent).build())
+            setForegroundAsync(foregroundInfo("Uploading video: $percent%", percent))
+        }
+
+        if (thumbnailUri != null) {
+            try {
+                if (videoType == "short") {
+                    setForegroundAsync(foregroundInfo("Waiting for YouTube Shorts processing...")).get()
+                    waitForYouTubeVideoProcessing(token, videoId)
+                }
+
+                setForegroundAsync(foregroundInfo("Uploading thumbnail...")).get()
+                uploadYouTubeThumbnail(
+                    applicationContext,
+                    token,
+                    videoId,
+                    thumbnailUri
+                )
+            } catch (e: Exception) {
+                return Result.success(
+                    Data.Builder()
+                        .putString(KEY_RESULT_VIDEO_ID, videoId)
+                        .putString(KEY_ERROR, "Video uploaded, but thumbnail failed: ${e.message}")
+                        .build()
+                )
+            }
+        }
+
+        return Result.success(
+            Data.Builder()
+                .putString(KEY_RESULT_VIDEO_ID, videoId)
+                .putString(KEY_ERROR, "")
+                .build()
+        )
+    }
+
+    private fun performUpdate(token: String): Result {
+        val videoId = inputData.getString(KEY_VIDEO_ID).orEmpty()
+        val channelId = inputData.getString(KEY_CHANNEL_ID).orEmpty()
+        if (videoId.isBlank() || channelId.isBlank()) {
+            return Result.failure(errorData("Existing YouTube video information is missing."))
+        }
+
+        setForegroundAsync(foregroundInfo("Updating YouTube video...")).get()
+
+        val existing = fetchExistingYouTubeVideo(
+            accessToken = token,
+            videoId = videoId,
+            expectedChannelId = channelId
+        ) ?: return Result.failure(errorData("Could not load the existing YouTube video."))
+
+        val updateTitle = inputData.getBoolean(KEY_UPDATE_TITLE, true)
+        val updateDescription = inputData.getBoolean(KEY_UPDATE_DESCRIPTION, true)
+        val updateTags = inputData.getBoolean(KEY_UPDATE_TAGS, true)
+
+        if (updateTitle || updateDescription || updateTags) {
+            val tags = try {
+                val array = org.json.JSONArray(inputData.getString(KEY_TAGS).orEmpty())
+                List(array.length()) { array.optString(it) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            updateExistingYouTubeVideo(
+                accessToken = token,
+                existing = existing,
+                title = if (updateTitle) inputData.getString(KEY_TITLE).orEmpty() else existing.title,
+                description = if (updateDescription) inputData.getString(KEY_DESCRIPTION).orEmpty() else existing.description,
+                tags = if (updateTags) tags else existing.tags
+            )
+        }
+
+        val thumbnailUri = inputData.getString(KEY_THUMBNAIL_URI)?.let(Uri::parse)
+        if (thumbnailUri != null) {
+            setForegroundAsync(foregroundInfo("Updating YouTube thumbnail...")).get()
+            uploadYouTubeThumbnail(applicationContext, token, videoId, thumbnailUri)
+        }
+
+        return Result.success(
+            Data.Builder()
+                .putString(KEY_RESULT_VIDEO_ID, videoId)
+                .putString(KEY_ERROR, "")
+                .build()
+        )
+    }
+
+    private fun errorData(message: String): Data =
+        Data.Builder().putString(KEY_ERROR, message).build()
 }
 
 private fun extractYoutubeVideoId(rawUrl: String): String? {
