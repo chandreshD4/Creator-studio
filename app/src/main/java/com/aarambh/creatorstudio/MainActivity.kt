@@ -142,16 +142,38 @@ private val ProgressGreen = Color(0xFF39C979)
 
 @Composable
 fun KhushalBlogApp() {
+    val context = LocalContext.current
+    val rootWorkPrefs = remember {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+
     var isGujarati by remember { mutableStateOf(false) }
-    var videoType by remember { mutableStateOf("long") }
-    var videoUrl by remember { mutableStateOf("") }
-    var selectedVideo by remember { mutableStateOf<Uri?>(null) }
-    var selectedVideoName by remember { mutableStateOf("") }
-    var showAnalysis by remember { mutableStateOf(false) }
+    var videoType by remember {
+        mutableStateOf(rootWorkPrefs.getString("screen_video_type", "long") ?: "long")
+    }
+    var videoUrl by remember {
+        mutableStateOf(rootWorkPrefs.getString("screen_video_url", "") ?: "")
+    }
+    var selectedVideo by remember {
+        mutableStateOf(
+            rootWorkPrefs.getString("screen_video_uri", null)?.let {
+                runCatching { Uri.parse(it) }.getOrNull()
+            }
+        )
+    }
+    var selectedVideoName by remember {
+        mutableStateOf(rootWorkPrefs.getString("screen_video_name", "") ?: "")
+    }
+    var showAnalysis by remember {
+        mutableStateOf(
+            rootWorkPrefs.getString("work_id", null)?.let {
+                runCatching { UUID.fromString(it) }.isSuccess
+            } ?: false
+        )
+    }
     var showAccountDashboard by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
-    val context = LocalContext.current
     var youtubeAccounts by remember { mutableStateOf<List<YouTubeAccountInfo>>(emptyList()) }
     var selectedChannelKey by remember { mutableStateOf<String?>(null) }
     var authMessage by remember { mutableStateOf("") }
@@ -224,10 +246,18 @@ fun KhushalBlogApp() {
             selectedVideo = uri
             selectedVideoName = getVideoName(context, uri)
             errorMessage = ""
+            rootWorkPrefs.edit()
+                .remove("screen_video_url")
+                .putString("screen_video_uri", uri.toString())
+                .putString("screen_video_name", selectedVideoName)
+                .apply()
             Thread {
                 val detectedType = detectLocalVideoType(context, uri)
                 Handler(Looper.getMainLooper()).post {
                     videoType = detectedType
+                    rootWorkPrefs.edit()
+                        .putString("screen_video_type", detectedType)
+                        .apply()
                 }
             }.start()
         }
@@ -383,7 +413,16 @@ fun KhushalBlogApp() {
                     videoUri = selectedVideo,
                     accessToken = youtubeAccounts.firstOrNull()?.accessToken,
                                     expectedChannelId = youtubeAccounts.firstOrNull()?.channels?.firstOrNull()?.id,
-                    onBack = { showAnalysis = false },
+                    onBack = {
+                        if (rootWorkPrefs.getBoolean("work_finished", false)) {
+                            rootWorkPrefs.edit()
+                                .remove("work_id")
+                                .remove("work_mode")
+                                .remove("work_finished")
+                                .apply()
+                        }
+                        showAnalysis = false
+                    },
                     onReconnect = connectGoogleAccount
                 )
             } else if (showAccountDashboard) {
@@ -403,22 +442,50 @@ fun KhushalBlogApp() {
                     onLogoClick = { showAccountDashboard = true },
                     onLanguageChange = { isGujarati = it },
                     videoType = videoType,
-                    onVideoTypeChange = { videoType = it },
+                    onVideoTypeChange = {
+                        videoType = it
+                        rootWorkPrefs.edit()
+                            .putString("screen_video_type", it)
+                            .apply()
+                    },
                     videoUrl = videoUrl,
                     onUrlChange = {
                         videoUrl = it
                         selectedVideo = null
                         selectedVideoName = ""
                         errorMessage = ""
+
+                        val normalizedUrl = it.trim().lowercase()
+                        val detectedUrlType = when {
+                            normalizedUrl.contains("/shorts/") -> "short"
+                            normalizedUrl.contains("/watch") -> "long"
+                            else -> null
+                        }
+
+                        if (detectedUrlType != null) {
+                            videoType = detectedUrlType
+                        }
+
+                        rootWorkPrefs.edit()
+                            .putString("screen_video_url", it)
+                            .putString("screen_video_type", videoType)
+                            .remove("screen_video_uri")
+                            .remove("screen_video_name")
+                            .apply()
                     },
                     selectedVideoUri = selectedVideo,
                     selectedVideoName = selectedVideoName,
                     onClearPreview = {
-                        videoUrl = ""
-                        selectedVideo = null
-                        selectedVideoName = ""
-                        errorMessage = ""
-                    },
+                            videoUrl = ""
+                            selectedVideo = null
+                            selectedVideoName = ""
+                            errorMessage = ""
+                            rootWorkPrefs.edit()
+                                .remove("screen_video_url")
+                                .remove("screen_video_uri")
+                                .remove("screen_video_name")
+                                .apply()
+                        },
                     onChooseVideo = {
                         videoPicker.launch(arrayOf("video/*"))
                     },
@@ -434,6 +501,12 @@ fun KhushalBlogApp() {
                                 "Please enter a valid YouTube link or choose a video."
                             }
                         } else {
+                            rootWorkPrefs.edit()
+                                .putString("screen_video_url", videoUrl)
+                                .putString("screen_video_uri", selectedVideo?.toString())
+                                .putString("screen_video_name", selectedVideoName)
+                                .putString("screen_video_type", videoType)
+                                .apply()
                             showAnalysis = true
                         }
                     }
@@ -1832,12 +1905,7 @@ private fun AnalysisPage(
                                     videoRefreshKey += 1
                                 }
                             }
-                            workPrefs.edit()
-                                .remove("work_id")
-                                .remove("work_mode")
-                                .apply()
-                            activeWorkId = null
-                            activeWorkMode = ""
+                            workPrefs.edit().putBoolean("work_finished", true).apply()
                         }
                         WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
                             val error = info.outputData.getString(
@@ -1850,12 +1918,7 @@ private fun AnalysisPage(
                                 updateInProgress = false
                                 updateMessage = error
                             }
-                            workPrefs.edit()
-                                .remove("work_id")
-                                .remove("work_mode")
-                                .apply()
-                            activeWorkId = null
-                            activeWorkMode = ""
+                            workPrefs.edit().putBoolean("work_finished", true).apply()
                         }
                         else -> Unit
                     }
@@ -2396,6 +2459,7 @@ private fun AnalysisPage(
                                 workPrefs.edit()
                                     .putString("work_id", request.id.toString())
                                     .putString("work_mode", "update")
+                                    .putBoolean("work_finished", false)
                                     .apply()
                                 updateInProgress = true
                                 activeWorkId = request.id
@@ -2508,6 +2572,7 @@ Text(
                                 workPrefs.edit()
                                     .putString("work_id", request.id.toString())
                                     .putString("work_mode", "upload")
+                                    .putBoolean("work_finished", false)
                                     .apply()
                                 uploadInProgress = true
                                 activeWorkId = request.id
