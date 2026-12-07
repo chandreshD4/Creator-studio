@@ -598,10 +598,11 @@ val context = LocalContext.current
         }
 
         visibleInfos.forEach { info ->
-            val mode = info.inputData.getString(YouTubeBackgroundWorker.KEY_MODE).orEmpty()
-            val taskTitle = info.inputData.getString(YouTubeBackgroundWorker.KEY_TITLE).orEmpty()
+            val taskId = info.id.toString()
+            val mode = workPrefs.getString("task_${taskId}_mode", "").orEmpty()
+            val taskTitle = workPrefs.getString("task_${taskId}_title", "").orEmpty()
                 .ifBlank {
-                    info.inputData.getString(YouTubeBackgroundWorker.KEY_VIDEO_ID).orEmpty()
+                    workPrefs.getString("task_${taskId}_video_id", "").orEmpty()
                 }
             val displayTitle = taskTitle.ifBlank {
                 if (mode == "update") "Video Update" else "Video Upload"
@@ -2724,7 +2725,11 @@ private fun AnalysisPage(
                                     .setInputData(requestData)
                                     .addTag("youtube_background_task")
                                     .build()
-
+                                workPrefs.edit()
+                                    .putString("task_${request.id}_mode", "update")
+                                    .putString("task_${request.id}_title", newTitle)
+                                    .putString("task_${request.id}_video_id", video.id)
+                                    .apply()
                                 activeWorkMode = "update"
                                 workPrefs.edit()
                                     .putString("work_id", request.id.toString())
@@ -2835,7 +2840,10 @@ Text(
                                     .setInputData(requestData)
                                     .addTag("youtube_background_task")
                                     .build()
-
+                                workPrefs.edit()
+                                    .putString("task_${request.id}_mode", "upload")
+                                    .putString("task_${request.id}_title", uploadTitle)
+                                    .apply()
                                 uploadProgress = 0
                                 uploadMessage = "Preparing background upload..."
                                 activeWorkMode = "upload"
