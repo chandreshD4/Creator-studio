@@ -30,6 +30,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
@@ -164,14 +165,9 @@ fun KhushalBlogApp() {
     var selectedVideoName by remember {
         mutableStateOf(rootWorkPrefs.getString("screen_video_name", "") ?: "")
     }
-    var showAnalysis by remember {
-        mutableStateOf(
-            rootWorkPrefs.getString("work_id", null)?.let {
-                runCatching { UUID.fromString(it) }.isSuccess
-            } ?: false
-        )
-    }
+    var showAnalysis by remember { mutableStateOf(false) }
     var showAccountDashboard by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
     var youtubeAccounts by remember { mutableStateOf<List<YouTubeAccountInfo>>(emptyList()) }
@@ -425,6 +421,11 @@ fun KhushalBlogApp() {
                     },
                     onReconnect = connectGoogleAccount
                 )
+            } else if (showNotifications) {
+                NotificationsPage(
+                    isGujarati = isGujarati,
+                    onBack = { showNotifications = false }
+                )
             } else if (showAccountDashboard) {
                 AccountDashboardPage(
                     isGujarati = isGujarati,
@@ -434,13 +435,14 @@ fun KhushalBlogApp() {
                     onConnect = connectGoogleAccount,
 
                     onDisconnect = disconnectGoogleAccount,
+                    onLanguageChange = { isGujarati = it },
                     onBack = { showAccountDashboard = false }
                 )
             } else {
                 HomePage(
                     isGujarati = isGujarati,
                     onLogoClick = { showAccountDashboard = true },
-                    onLanguageChange = { isGujarati = it },
+                    onNotificationsClick = { showNotifications = true },
                     videoType = videoType,
                     onVideoTypeChange = {
                         videoType = it
@@ -516,10 +518,251 @@ fun KhushalBlogApp() {
     }
 }
 
+
+@Composable
+private fun rememberBackgroundWorkInfos(): List<WorkInfo> {
+    val context = LocalContext.current
+    val workManager = remember(context) { WorkManager.getInstance(context) }
+    var workInfos by remember { mutableStateOf<List<WorkInfo>>(emptyList()) }
+
+    DisposableEffect(workManager) {
+        val liveData = workManager.getWorkInfosByTagLiveData("youtube_background_task")
+        val observer = Observer<List<WorkInfo>> { infos ->
+            workInfos = infos ?: emptyList()
+        }
+        liveData.observeForever(observer)
+        onDispose {
+            liveData.removeObserver(observer)
+        }
+    }
+    return workInfos
+}
+
+@Composable
+private fun NotificationsPage(
+    isGujarati: Boolean,
+    onBack: () -> Unit
+) {
+        BackHandler(onBack = onBack)
+val context = LocalContext.current
+    val workInfos = rememberBackgroundWorkInfos()
+    val workPrefs = remember(context) {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+
+    var dismissedIds by remember(workPrefs) {
+        mutableStateOf(
+            workPrefs.getStringSet("dismissed_work_ids", emptySet())?.toSet() ?: emptySet()
+        )
+    }
+
+    val visibleInfos = workInfos
+        .filterNot { it.id.toString() in dismissedIds }
+        .asReversed()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = onBack,
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("←", color = Color.Black, fontSize = 23.sp)
+            }
+            Text(
+                if (isGujarati) "સૂચનાઓ" else "Notifications",
+                color = White,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        if (visibleInfos.isEmpty()) {
+            Text(
+                if (isGujarati) "હાલમાં કોઈ સૂચના નથી." else "No notifications yet.",
+                color = Muted,
+                fontSize = 14.sp
+            )
+        }
+
+        visibleInfos.forEach { info ->
+            val mode = info.inputData.getString(YouTubeBackgroundWorker.KEY_MODE).orEmpty()
+            val taskTitle = info.inputData.getString(YouTubeBackgroundWorker.KEY_TITLE).orEmpty()
+                .ifBlank {
+                    info.inputData.getString(YouTubeBackgroundWorker.KEY_VIDEO_ID).orEmpty()
+                }
+            val displayTitle = taskTitle.ifBlank {
+                if (mode == "update") "Video Update" else "Video Upload"
+            }
+            val error = info.outputData
+                .getString(YouTubeBackgroundWorker.KEY_ERROR).orEmpty()
+
+            val progress = when (info.state) {
+                WorkInfo.State.SUCCEEDED -> 100
+                WorkInfo.State.RUNNING -> {
+                    if (mode == "upload") {
+                        info.progress.getInt(YouTubeBackgroundWorker.KEY_PROGRESS, 0)
+                    } else 0
+                }
+                else -> info.progress.getInt(YouTubeBackgroundWorker.KEY_PROGRESS, 0)
+            }.coerceIn(0, 100)
+
+            val isIndeterminate =
+                info.state == WorkInfo.State.ENQUEUED ||
+                info.state == WorkInfo.State.BLOCKED ||
+                (info.state == WorkInfo.State.RUNNING && mode == "update")
+
+            val status = when (info.state) {
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED ->
+                    if (isGujarati) "પ્રતીક્ષામાં" else "Waiting"
+                WorkInfo.State.RUNNING ->
+                    if (isGujarati) "ચાલુ છે" else "In progress"
+                WorkInfo.State.SUCCEEDED ->
+                    if (error.isBlank()) {
+                        if (isGujarati) "પૂર્ણ થયું" else "Completed"
+                    } else {
+                        if (isGujarati) "ચેતવણી સાથે પૂર્ણ" else "Completed with warning"
+                    }
+                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED ->
+                    if (isGujarati) "નિષ્ફળ" else "Failed"
+                else -> if (isGujarati) "સ્થિતિ અજ્ઞાત" else "Unknown"
+            }
+
+            val modeName = if (mode == "update") {
+                if (isGujarati) "વિડિયો અપડેટ" else "Video Update"
+            } else {
+                if (isGujarati) "વિડિયો અપલોડ" else "Video Upload"
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                colors = CardDefaults.cardColors(containerColor = CardBackground)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                modeName,
+                                color = Pink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                displayTitle,
+                                color = White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val updated = dismissedIds.toMutableSet()
+                                updated.add(info.id.toString())
+                                workPrefs.edit()
+                                    .putStringSet("dismissed_work_ids", updated)
+                                    .apply()
+                                dismissedIds = updated
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                containerColor = White,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text(if (isGujarati) "બંધ કરો" else "Close", color = Pink)
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        status,
+                        color = if (
+                            info.state == WorkInfo.State.FAILED ||
+                            info.state == WorkInfo.State.CANCELLED
+                        ) Color(0xFFFF7777) else ProgressGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    if (isIndeterminate) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = ProgressGreen
+                        )
+                        Text(
+                            if (info.state == WorkInfo.State.RUNNING) {
+                                if (isGujarati) "પ્રક્રિયા ચાલુ છે" else "Processing..."
+                            } else {
+                                if (isGujarati) "શરૂ થવાની રાહમાં" else "Waiting to start..."
+                            },
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF45454F))
+                        ) {
+                            if (progress > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress / 100f)
+                                        .fillMaxHeight()
+                                        .background(ProgressGreen)
+                                )
+                            }
+                        }
+                        Text(
+                            "$progress%",
+                            color = Pink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            error,
+                            color = if (info.state == WorkInfo.State.SUCCEEDED) Muted
+                                else Color(0xFFFF7777),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
 @Composable
 private fun HomePage(
     isGujarati: Boolean,
-    onLanguageChange: (Boolean) -> Unit,
+    onNotificationsClick: () -> Unit,
     videoType: String,
     onVideoTypeChange: (String) -> Unit,
     videoUrl: String,
@@ -532,8 +775,16 @@ private fun HomePage(
     onProcess: () -> Unit,
     onLogoClick: () -> Unit
 ) {
-    var languageMenuExpanded by remember {
-        mutableStateOf(false)
+    val context = LocalContext.current
+    val workInfos = rememberBackgroundWorkInfos()
+    val notificationPrefs = remember(context) {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+    val dismissedWorkIds = remember(notificationPrefs) {
+        notificationPrefs.getStringSet("dismissed_work_ids", emptySet())?.toSet() ?: emptySet()
+    }
+    val visibleNotificationCount = workInfos.count {
+        it.id.toString() !in dismissedWorkIds
     }
 
     Column(
@@ -589,55 +840,36 @@ private fun HomePage(
                 }
             }
 
-            Box {
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 IconButton(
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = White, contentColor = Color.Black),
-                    onClick = {
-                        languageMenuExpanded = true
-                    }
+                    onClick = onNotificationsClick,
+                    modifier = Modifier.fillMaxSize(),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = White,
+                        contentColor = Color.Black
+                    )
                 ) {
-                    Text("🌐", fontSize = 25.sp)
+                    Text("🔔", fontSize = 24.sp)
                 }
 
-                DropdownMenu(
-                    expanded = languageMenuExpanded,
-                    onDismissRequest = {
-                        languageMenuExpanded = false
+                if (visibleNotificationCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .background(Pink, CircleShape)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (visibleNotificationCount > 99) "99+" else visibleNotificationCount.toString(),
+                            color = White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("English") },
-                        trailingIcon = {
-                            if (!isGujarati) {
-                                Text(
-                                    "✓",
-                                    color = Pink,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        },
-                        onClick = {
-                            onLanguageChange(false)
-                            languageMenuExpanded = false
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = { Text("ગુજરાતી") },
-                        trailingIcon = {
-                            if (isGujarati) {
-                                Text(
-                                    "✓",
-                                    color = Pink,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        },
-                        onClick = {
-                            onLanguageChange(true)
-                            languageMenuExpanded = false
-                        }
-                    )
                 }
             }
         }
@@ -787,8 +1019,10 @@ private fun AccountDashboardPage(
     authMessage: String,
     onConnect: () -> Unit,
     onDisconnect: (String) -> Unit,
+    onLanguageChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    var languageMenuExpanded by remember { mutableStateOf(false) }
     val account = accounts.firstOrNull()
     val channel = account?.channels?.firstOrNull()
 
@@ -975,6 +1209,42 @@ private fun AccountDashboardPage(
                         )
                     }
                 }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Box {
+            Button(
+                onClick = { languageMenuExpanded = true },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text(
+                    if (isGujarati) "Language: ગુજરાતી" else "Language: English",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            DropdownMenu(
+                expanded = languageMenuExpanded,
+                onDismissRequest = { languageMenuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("English") },
+                    onClick = {
+                        onLanguageChange(false)
+                        languageMenuExpanded = false
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("ગુજરાતી") },
+                    onClick = {
+                        onLanguageChange(true)
+                        languageMenuExpanded = false
+                    }
+                )
             }
         }
 
