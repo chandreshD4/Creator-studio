@@ -28,9 +28,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.widget.MediaController
 import android.widget.VideoView
-import android.widget.TextView
 import android.widget.FrameLayout
-import android.view.Gravity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -852,21 +850,34 @@ private fun HomePage(
 
                 Button(
                     onClick = onLogoClick,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .shadow(4.dp, RoundedCornerShape(10.dp)),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = StudioMaroon,
-                        contentColor = Color.White
+                        containerColor = Color.White,
+                        contentColor = StudioMaroon
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 3.dp,
+                        pressedElevation = 1.dp
                     )
                 ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_profile),
+                        contentDescription = "Switch Account",
+                        tint = StudioMaroon,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         if (isGujarati) "એકાઉન્ટ બદલો" else "SWITCH ACCOUNT",
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
-
             Box(
                 modifier = Modifier.size(46.dp),
                 contentAlignment = Alignment.Center
@@ -878,25 +889,25 @@ private fun HomePage(
                         .clip(RoundedCornerShape(14.dp))
                         .background(StudioSurfaceAlt)
                 ) {
-                    Text("🔔", fontSize = 22.sp)
+                    Icon(
+                            painter = painterResource(R.drawable.ic_notification_bell),
+                            contentDescription = "Notifications",
+                            tint = StudioMaroon,
+                            modifier = Modifier.size(22.dp)
+                        )
                 }
 
                 if (visibleNotificationCount > 0) {
-                    Box(
+                    Text(
+                        if (visibleNotificationCount > 99) "99+"
+                        else visibleNotificationCount.toString(),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .background(StudioRed, CircleShape)
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (visibleNotificationCount > 99) "99+"
-                            else visibleNotificationCount.toString(),
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                            .padding(top = 1.dp, end = 2.dp),
+                        color = StudioRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
@@ -919,6 +930,7 @@ private fun HomePage(
         ) {
             VideoTypeCard(
                 title = if (isGujarati) "લાંબો વિડિયો" else "LONG VIDEO",
+                icon = R.drawable.ic_long_video,
                 selected = videoType == "long",
                 modifier = Modifier.weight(1f)
             ) {
@@ -927,6 +939,7 @@ private fun HomePage(
 
             VideoTypeCard(
                 title = if (isGujarati) "શોર્ટ વિડિયો" else "SHORT VIDEO",
+                icon = R.drawable.ic_short_video,
                 selected = videoType == "short",
                 modifier = Modifier.weight(1f)
             ) {
@@ -977,14 +990,16 @@ private fun HomePage(
 
             FilledIconButton(
                 onClick = onChooseVideo,
-                modifier = Modifier.size(54.dp),
+                modifier = Modifier
+                    .size(54.dp)
+                    .shadow(4.dp, RoundedCornerShape(15.dp)),
                 shape = RoundedCornerShape(15.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = StudioSurfaceAlt,
-                    contentColor = StudioMaroon
+                    containerColor = StudioMaroon,
+                    contentColor = Color.White
                 )
             ) {
-                Text("+", fontSize = 30.sp, color = StudioMaroon)
+                Text("+", fontSize = 30.sp, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -1014,11 +1029,16 @@ private fun HomePage(
             onClick = onProcess,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(55.dp),
+                .height(55.dp)
+                .shadow(5.dp, RoundedCornerShape(15.dp)),
             shape = RoundedCornerShape(15.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = StudioRed,
+                containerColor = StudioMaroon,
                 contentColor = Color.White
+            ),
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = 4.dp,
+                pressedElevation = 1.dp
             )
         ) {
             Text(
@@ -1773,16 +1793,20 @@ private fun VideoPreviewBox(
     onClearPreview: () -> Unit
 ) {
     val videoId = remember(videoUrl) { extractYoutubeVideoId(videoUrl) }
-    val thumbnailRefreshKey = remember(videoId) { System.currentTimeMillis().toString() }
+    val thumbnailRefreshKey = remember(videoId) {
+        System.currentTimeMillis().toString()
+    }
     val thumbnailUrl = remember(videoId) {
         videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
     }
-    var thumbnailFailed by remember(thumbnailUrl) { mutableStateOf(false) }
+    var thumbnailFailed by remember(thumbnailUrl) {
+        mutableStateOf(false)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (videoType == "short") 300.dp else 190.dp)
+            .height(190.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(StudioSurfaceAlt),
         contentAlignment = Alignment.Center
@@ -1791,14 +1815,15 @@ private fun VideoPreviewBox(
             selectedVideoUri != null -> {
                 AndroidView(
                     factory = { viewContext ->
-                        val frame = FrameLayout(viewContext)
-
                         val player = VideoView(viewContext).apply {
                             tag = selectedVideoUri
+
                             val controller = MediaController(viewContext)
                             controller.setAnchorView(this)
                             setMediaController(controller)
+
                             setVideoURI(selectedVideoUri)
+
                             setOnPreparedListener { mediaPlayer ->
                                 mediaPlayer.isLooping = false
                                 seekTo(1)
@@ -1806,60 +1831,58 @@ private fun VideoPreviewBox(
                             }
                         }
 
-                        frame.addView(
-                            player,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.MATCH_PARENT
+                        FrameLayout(viewContext).apply {
+                            addView(
+                                player,
+                                FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.MATCH_PARENT
+                                )
                             )
-                        )
 
-                        val previewLabel = TextView(viewContext).apply {
-                            text = "PREVIEW"
-                            textSize = 11f
-                            setTextColor(android.graphics.Color.WHITE)
-                            setBackgroundColor(0xAA741D35.toInt())
-                            gravity = Gravity.CENTER
-                            setPadding(16, 10, 16, 10)
-                        }
+    val density = viewContext.resources.displayMetrics.density
+    val buttonSize = (48 * density).toInt()
+    val margin = (8 * density).toInt()
 
-                        frame.addView(
-                            previewLabel,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.WRAP_CONTENT,
-                                FrameLayout.LayoutParams.WRAP_CONTENT,
-                                Gravity.TOP or Gravity.START
-                            )
-                        )
+    val closeButton = android.widget.TextView(viewContext).apply {
+        text = "×"
+        textSize = 27f
+        setTextColor(android.graphics.Color.rgb(116, 29, 53))
+        gravity = android.view.Gravity.CENTER
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(android.graphics.Color.WHITE)
+        }
+        elevation = 8f
+        setOnClickListener { onClearPreview() }
+    }
 
-                        val closeButton = TextView(viewContext).apply {
-                            text = "×"
-                            textSize = 27f
-                            setTextColor(android.graphics.Color.BLACK)
-                            setBackgroundColor(0xEEFFFFFF.toInt())
-                            gravity = Gravity.CENTER
-                            setOnClickListener { onClearPreview() }
-                        }
-
-                        frame.addView(
-                            closeButton,
-                            FrameLayout.LayoutParams(
-                                48,
-                                48,
-                                Gravity.TOP or Gravity.END
-                            )
-                        )
-                        frame
+    addView(
+        closeButton,
+        FrameLayout.LayoutParams(
+            buttonSize,
+            buttonSize,
+            android.view.Gravity.TOP or android.view.Gravity.END
+        ).apply {
+            setMargins(0, margin, margin, 0)
+        }
+    )
+}
                     },
                     modifier = Modifier.fillMaxSize(),
                     update = { frame ->
                         val player = frame.getChildAt(0) as? VideoView
+                            frame.getChildAt(1)?.setOnClickListener {
+                                onClearPreview()
+                            }
                         if (player != null && player.tag != selectedVideoUri) {
                             player.tag = selectedVideoUri
                             player.setVideoURI(selectedVideoUri)
-                        }
-                        frame.getChildAt(2)?.setOnClickListener {
-                            onClearPreview()
+                            player.setOnPreparedListener { mediaPlayer ->
+                                mediaPlayer.isLooping = false
+                                player.seekTo(1)
+                                player.pause()
+                            }
                         }
                     }
                 )
@@ -1875,6 +1898,7 @@ private fun VideoPreviewBox(
                     contentScale = ContentScale.Fit,
                     onError = { thumbnailFailed = true }
                 )
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1895,13 +1919,15 @@ private fun VideoPreviewBox(
                     Text("⚠️", fontSize = 30.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (isGujarati) "થંબનેલ લોડ થઈ શક્યું નથી" else "THUMBNAIL UNAVAILABLE",
+                        if (isGujarati) "થંબનેલ લોડ થઈ શક્યું નથી"
+                        else "THUMBNAIL UNAVAILABLE",
                         color = StudioMaroon,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
                     Text(
-                        if (isGujarati) "લિંક તપાસો અથવા ઇન્ટરનેટ તપાસો" else "Check the link or internet connection",
+                        if (isGujarati) "લિંક તપાસો અથવા ઇન્ટરનેટ તપાસો"
+                        else "Check the link or internet connection",
                         color = StudioMuted,
                         fontSize = 10.sp,
                         textAlign = TextAlign.Center
@@ -1923,13 +1949,15 @@ private fun VideoPreviewBox(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("＋", color = StudioMuted, fontSize = 40.sp)
                     Text(
-                        if (isGujarati) "વિડિયો અહીં દેખાશે" else "YOUR VIDEO WILL APPEAR HERE",
+                        if (isGujarati) "વિડિયો અહીં દેખાશે"
+                        else "YOUR VIDEO WILL APPEAR HERE",
                         color = StudioMaroon,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        if (isGujarati) "લિંક પેસ્ટ કરો અથવા + દબાવો" else "Paste a link or tap + to select",
+                        if (isGujarati) "લિંક પેસ્ટ કરો અથવા + દબાવો"
+                        else "Paste a link or tap + to select",
                         color = StudioMuted,
                         fontSize = 10.sp
                     )
@@ -1938,29 +1966,23 @@ private fun VideoPreviewBox(
         }
 
         if (selectedVideoUri == null && (videoId != null || videoUrl.isNotBlank())) {
-            Row(
+            IconButton(
+                onClick = onClearPreview,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 6.dp, top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(38.dp)
+                    .shadow(3.dp, CircleShape)
+                    .background(Color.White, CircleShape)
             ) {
-                Text(
-                    "PREVIEW",
-                    color = StudioMaroon,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    painter = painterResource(
+                        id = android.R.drawable.ic_menu_close_clear_cancel
+                    ),
+                    contentDescription = "Close video preview",
+                    tint = StudioMaroon,
+                    modifier = Modifier.size(25.dp)
                 )
-                IconButton(
-                    onClick = onClearPreview,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                ) {
-                    Text("×", color = StudioText, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                }
             }
         }
     }
@@ -1969,25 +1991,40 @@ private fun VideoPreviewBox(
 @Composable
 private fun VideoTypeCard(
     title: String,
+    icon: Int,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(54.dp),
+        modifier = modifier
+            .height(56.dp)
+            .shadow(4.dp, RoundedCornerShape(13.dp)),
         shape = RoundedCornerShape(13.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) StudioRed else Color.White,
-            contentColor = if (selected) Color.White else StudioRed
+            containerColor = if (selected) StudioMaroon else Color.White,
+            contentColor = if (selected) Color.White else StudioMaroon
+        ),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 3.dp,
+            pressedElevation = 1.dp
         ),
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = if (selected) Color.White else StudioMaroon,
+            modifier = Modifier.size(19.dp)
+        )
+        Spacer(Modifier.width(6.dp))
         Text(
             title,
-            color = if (selected) Color.White else StudioRed,
+            color = if (selected) Color.White else StudioMaroon,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.3.sp
         )
     }
 }
