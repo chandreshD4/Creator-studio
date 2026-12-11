@@ -148,6 +148,7 @@ private val StudioBackground = Color(0xFFFFFFFF)
 private val StudioSurface = Color(0xFFF7F7FA)
 private val StudioSurfaceAlt = Color(0xFFF0F1F5)
 private val StudioMaroon = Color(0xFF741D35)
+private val HomeRed = Color(0xFFF41B17)
 private val StudioRed = Color(0xFFE53950)
 private val StudioText = Color(0xFF17171C)
 private val StudioMuted = Color(0xFF777783)
@@ -836,7 +837,7 @@ private fun HomePage(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "KHUSHAL BLOG🌺",
-                    color = StudioMaroon,
+                    color = HomeRed,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -858,7 +859,7 @@ private fun HomePage(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
-                        contentColor = StudioMaroon
+                        contentColor = HomeRed
                     ),
                     elevation = ButtonDefaults.buttonElevation(
                         defaultElevation = 3.dp,
@@ -868,7 +869,7 @@ private fun HomePage(
                     Icon(
                         painter = painterResource(R.drawable.ic_profile),
                         contentDescription = "Switch Account",
-                        tint = StudioMaroon,
+                        tint = HomeRed,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -893,7 +894,7 @@ private fun HomePage(
                     Icon(
                             painter = painterResource(R.drawable.ic_notification_bell),
                             contentDescription = "Notifications",
-                            tint = StudioMaroon,
+                            tint = HomeRed,
                             modifier = Modifier.size(22.dp)
                         )
                 }
@@ -917,7 +918,7 @@ private fun HomePage(
 
         Text(
             if (isGujarati) "વિડિયોનો પ્રકાર પસંદ કરો" else "SELECT VIDEO TYPE",
-            color = StudioMaroon,
+            color = HomeRed,
             fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.sp
@@ -952,7 +953,7 @@ private fun HomePage(
 
         Text(
             if (isGujarati) "YouTube વિડિયો લિંક" else "YOUTUBE VIDEO URL",
-            color = StudioMaroon,
+            color = HomeRed,
             fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.sp
@@ -996,7 +997,7 @@ private fun HomePage(
                     .shadow(4.dp, RoundedCornerShape(15.dp)),
                 shape = RoundedCornerShape(15.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = StudioMaroon,
+                    containerColor = HomeRed,
                     contentColor = Color.White
                 )
             ) {
@@ -1034,7 +1035,7 @@ private fun HomePage(
                 .shadow(5.dp, RoundedCornerShape(15.dp)),
             shape = RoundedCornerShape(15.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = StudioMaroon,
+                containerColor = HomeRed,
                 contentColor = Color.White
             ),
             elevation = ButtonDefaults.buttonElevation(
@@ -1923,7 +1924,7 @@ private fun VideoPreviewBox(
                     Text(
                         if (isGujarati) "થંબનેલ લોડ થઈ શક્યું નથી"
                         else "THUMBNAIL UNAVAILABLE",
-                        color = StudioMaroon,
+                        color = HomeRed,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -1953,7 +1954,7 @@ private fun VideoPreviewBox(
                     Text(
                         if (isGujarati) "વિડિયો અહીં દેખાશે"
                         else "YOUR VIDEO WILL APPEAR HERE",
-                        color = StudioMaroon,
+                        color = HomeRed,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1982,7 +1983,7 @@ private fun VideoPreviewBox(
                         id = android.R.drawable.ic_menu_close_clear_cancel
                     ),
                     contentDescription = "Close video preview",
-                    tint = StudioMaroon,
+                    tint = HomeRed,
                     modifier = Modifier.size(25.dp)
                 )
             }
@@ -2005,8 +2006,8 @@ private fun VideoTypeCard(
             .shadow(4.dp, RoundedCornerShape(13.dp)),
         shape = RoundedCornerShape(13.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) StudioMaroon else Color.White,
-            contentColor = if (selected) Color.White else StudioMaroon
+            containerColor = if (selected) HomeRed else Color.White,
+            contentColor = if (selected) Color.White else HomeRed
         ),
         elevation = ButtonDefaults.buttonElevation(
             defaultElevation = 3.dp,
@@ -2017,13 +2018,13 @@ private fun VideoTypeCard(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            tint = if (selected) Color.White else StudioMaroon,
+            tint = if (selected) Color.White else HomeRed,
             modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             title,
-            color = if (selected) Color.White else StudioMaroon,
+            color = if (selected) Color.White else HomeRed,
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.3.sp
