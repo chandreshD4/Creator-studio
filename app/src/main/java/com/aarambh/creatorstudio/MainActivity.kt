@@ -1850,11 +1850,11 @@ private fun VideoPreviewBox(
     val closeButton = android.widget.TextView(viewContext).apply {
         text = "×"
         textSize = 27f
-        setTextColor(android.graphics.Color.rgb(116, 29, 53))
+        setTextColor(android.graphics.Color.WHITE)
         gravity = android.view.Gravity.CENTER
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(android.graphics.Color.WHITE)
+            setColor(android.graphics.Color.argb(204, 244, 27, 23))
         }
         elevation = 8f
         setOnClickListener { onClearPreview() }
@@ -1976,14 +1976,14 @@ private fun VideoPreviewBox(
                     .padding(5.dp)
                     .size(38.dp)
                     .shadow(3.dp, CircleShape)
-                    .background(Color.White, CircleShape)
+                    .background(Color(0xCCF41B17), CircleShape)
             ) {
                 Icon(
                     painter = painterResource(
                         id = android.R.drawable.ic_menu_close_clear_cancel
                     ),
                     contentDescription = "Close video preview",
-                    tint = HomeRed,
+                    tint = Color.White,
                     modifier = Modifier.size(25.dp)
                 )
             }
