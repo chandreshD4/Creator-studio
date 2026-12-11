@@ -1854,7 +1854,7 @@ private fun VideoPreviewBox(
         gravity = android.view.Gravity.CENTER
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(android.graphics.Color.argb(204, 244, 27, 23))
+            setColor(android.graphics.Color.argb(40, 244, 27, 23))
         }
         elevation = 8f
         setOnClickListener { onClearPreview() }
@@ -1976,7 +1976,7 @@ private fun VideoPreviewBox(
                     .padding(5.dp)
                     .size(38.dp)
                     .shadow(3.dp, CircleShape)
-                    .background(Color(0xCCF41B17), CircleShape)
+                    .background(Color(0x28F41B17), CircleShape)
             ) {
                 Icon(
                     painter = painterResource(
