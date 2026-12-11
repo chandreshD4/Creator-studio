@@ -942,6 +942,7 @@ private fun HomePage(
             VideoTypeCard(
                 title = if (isGujarati) "શોર્ટ વિડિયો" else "SHORT VIDEO",
                 icon = R.drawable.ic_short_video,
+                selectedIcon = R.drawable.ic_short_video_selected,
                 selected = videoType == "short",
                 modifier = Modifier.weight(1f)
             ) {
@@ -1995,6 +1996,7 @@ private fun VideoPreviewBox(
 private fun VideoTypeCard(
     title: String,
     icon: Int,
+    selectedIcon: Int? = null,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -2016,9 +2018,12 @@ private fun VideoTypeCard(
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
         Icon(
-            painter = painterResource(icon),
+            painter = painterResource(
+                if (selected && selectedIcon != null) selectedIcon else icon
+            ),
             contentDescription = null,
-            tint = if (selected) Color.White else HomeRed,
+            tint = if (selectedIcon != null) Color.Unspecified
+                   else if (selected) Color.White else HomeRed,
             modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.width(6.dp))
