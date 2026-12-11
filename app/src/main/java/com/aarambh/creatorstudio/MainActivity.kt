@@ -1836,8 +1836,9 @@ private fun VideoPreviewBox(
                             addView(
                                 player,
                                 FrameLayout.LayoutParams(
-                                    FrameLayout.LayoutParams.MATCH_PARENT,
-                                    FrameLayout.LayoutParams.MATCH_PARENT
+                                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                                    android.view.Gravity.CENTER
                                 )
                             )
 
@@ -1896,7 +1897,7 @@ private fun VideoPreviewBox(
                         .build(),
                     contentDescription = "YouTube video thumbnail",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
+                    contentScale = ContentScale.Crop,
                     onError = { thumbnailFailed = true }
                 )
 
