@@ -462,6 +462,7 @@ fun KhushalBlogApp() {
             } else {
                 HomePage(
                     isGujarati = isGujarati,
+                    isLoggedIn = youtubeAccounts.isNotEmpty(),
                     onLogoClick = { showAccountDashboard = true },
                     onNotificationsClick = { showNotifications = true },
                     videoType = videoType,
@@ -784,6 +785,7 @@ val context = LocalContext.current
 @Composable
 private fun HomePage(
     isGujarati: Boolean,
+    isLoggedIn: Boolean,
     onNotificationsClick: () -> Unit,
     videoType: String,
     onVideoTypeChange: (String) -> Unit,
@@ -868,13 +870,17 @@ private fun HomePage(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_profile),
-                        contentDescription = "Switch Account",
+                        contentDescription = if (isLoggedIn) "Switch Account" else "Login",
                         tint = HomeRed,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (isGujarati) "એકાઉન્ટ બદલો" else "SWITCH ACCOUNT",
+                        if (isLoggedIn) {
+                            if (isGujarati) "એકાઉન્ટ બદલો" else "SWITCH ACCOUNT"
+                        } else {
+                            if (isGujarati) "લોગિન" else "LOGIN"
+                        },
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -1855,7 +1861,7 @@ private fun VideoPreviewBox(
         gravity = android.view.Gravity.CENTER
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(android.graphics.Color.argb(40, 244, 27, 23))
+            setColor(android.graphics.Color.argb(55, 244, 27, 23))
         }
         elevation = 8f
         setOnClickListener { onClearPreview() }
@@ -1977,7 +1983,7 @@ private fun VideoPreviewBox(
                     .padding(5.dp)
                     .size(38.dp)
                     .shadow(3.dp, CircleShape)
-                    .background(Color(0x28F41B17), CircleShape)
+                    .background(Color(0x37F41B17), CircleShape)
             ) {
                 Icon(
                     painter = painterResource(
