@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "363148642877",
+    "project_id": "khushal-blog-64b27",
+    "storage_bucket": "khushal-blog-64b27.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:363148642877:android:55f26b4030f6e58b13b854",
+        "android_client_info": {
+          "package_name": "com.aarambh.creatorstudio"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAZ04x8VtjzFEIX_YIMigkS1HkX3Eqbkg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

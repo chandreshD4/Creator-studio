@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
 
 val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -58,6 +59,9 @@ kotlin {
 }
 
 dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-ai")
+    debugImplementation("com.google.firebase:firebase-appcheck-debug")
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("androidx.activity:activity-compose:1.10.1")

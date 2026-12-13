@@ -7,6 +7,11 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.Constraints
+import androidx.work.NetworkType
+import java.util.concurrent.TimeUnit
 import androidx.work.workDataOf
 import androidx.lifecycle.Observer
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +43,7 @@ import androidx.activity.result.IntentSenderRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import androidx.compose.foundation.Image
@@ -70,10 +76,19 @@ import coil.compose.AsyncImage
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import com.google.firebase.Firebase
+import com.google.firebase.initialize
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Firebase.initialize(context = this)
+        if (BuildConfig.DEBUG) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+        }
         setContent {
             KhushalBlogSplash()
         }
@@ -273,6 +288,14 @@ fun KhushalBlogApp() {
             if (account != null) {
                 youtubeAccounts = listOf(account)
 
+                account.channels.firstOrNull()?.let { channel ->
+                    rootWorkPrefs.edit()
+                        .putString("auto_account_email", account.email)
+                        .putString("auto_channel_id", channel.id)
+                        .putString("auto_uploads_playlist_id", channel.uploadsPlaylistId)
+                        .apply()
+                }
+
                 selectedChannelKey = account.channels.firstOrNull()?.let {
                     "${account.email.lowercase()}|${it.id}"
                 }
@@ -448,6 +471,15 @@ fun KhushalBlogApp() {
             Identity.getAuthorizationClient(context)
                 .revokeAccess(revokeRequest)
                 .addOnSuccessListener {
+                    context.getSharedPreferences(
+                        "youtube_background_work",
+                        Context.MODE_PRIVATE
+                    ).edit().putBoolean("auto_update_enabled", false)
+                                .remove("auto_account_email")
+                                .remove("auto_channel_id")
+                                .remove("auto_uploads_playlist_id")
+                                .apply()
+
                     val remainingAccounts = youtubeAccounts.filterNot {
                         it.email.equals(account.email, ignoreCase = true)
                     }
@@ -519,6 +551,7 @@ fun KhushalBlogApp() {
                     onConnect = connectGoogleAccount,
 
                     onDisconnect = disconnectGoogleAccount,
+                    onRefreshAccount = loadGoogleAccount,
                     onLanguageChange = { isGujarati = it },
                     onBack = { showAccountDashboard = false }
                 )
@@ -737,7 +770,8 @@ val context = LocalContext.current
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                colors = CardDefaults.cardColors(containerColor = StudioSurface)
+                colors = CardDefaults.cardColors(containerColor = StudioSurface),
+                     elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
             ) {
                 Column(Modifier.padding(14.dp)) {
                     Row(
@@ -1134,17 +1168,52 @@ private fun AccountDashboardPage(
     authMessage: String,
     onConnect: () -> Unit,
     onDisconnect: (String) -> Unit,
+    onRefreshAccount: (String) -> Unit,
     onLanguageChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     var languageMenuExpanded by remember { mutableStateOf(false) }
-    var autoUpdateEnabled by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val autoUpdatePrefs = remember {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+    var autoUpdateEnabled by remember {
+        mutableStateOf(autoUpdatePrefs.getBoolean("auto_update_enabled", false))
+    }
 
     val account = accounts.firstOrNull()
     val channel = account?.channels?.firstOrNull()
     val green = Color(0xFF20A464)
+    var bannerUploading by remember { mutableStateOf(false) }
+    var bannerUploadMessage by remember { mutableStateOf("") }
+
+    val bannerPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val token = account?.accessToken
+        if (uri != null && !token.isNullOrBlank()) {
+            bannerUploading = true
+            bannerUploadMessage = ""
+
+            Thread {
+                try {
+                    uploadYouTubeChannelBanner(context, token, uri)
+                    Handler(Looper.getMainLooper()).post {
+                        bannerUploading = false
+                        bannerUploadMessage = "YouTube banner updated successfully."
+                        onRefreshAccount(token)
+                    }
+                } catch (e: Exception) {
+                    Handler(Looper.getMainLooper()).post {
+                        bannerUploading = false
+                        bannerUploadMessage = e.message ?: "Banner upload failed."
+                    }
+                }
+            }.start()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1264,11 +1333,14 @@ private fun AccountDashboardPage(
                                 modifier = Modifier
                                     .size(43.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.22f)),
+                                    .background(Color.White.copy(alpha = 0.22f))
+                                    .clickable(enabled = !bannerUploading) {
+                                        if (!bannerUploading) bannerPicker.launch("image/*")
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    "+",
+                                    if (bannerUploading) "…" else "+",
                                     color = Color.White,
                                     fontSize = 30.sp
                                 )
@@ -1277,7 +1349,8 @@ private fun AccountDashboardPage(
                             Spacer(Modifier.height(7.dp))
 
                             Text(
-                                if (isGujarati) "યુટ્યુબ બેનર અપડેટ કરો"
+                                if (bannerUploading) "UPLOADING BANNER..."
+                                else if (isGujarati) "યુટ્યુબ બેનર અપડેટ કરો"
                                 else "UPDATE YOUTUBE BANNER",
                                 color = Color.White,
                                 fontSize = 11.sp,
@@ -1404,10 +1477,15 @@ private fun AccountDashboardPage(
 
                         Switch(
                             checked = autoUpdateEnabled,
-                            onCheckedChange = { autoUpdateEnabled = it },
+                            onCheckedChange = {
+                                autoUpdateEnabled = it
+                                autoUpdatePrefs.edit()
+                                    .putBoolean("auto_update_enabled", it)
+                                    .apply()
+                            },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = green,
+                                checkedTrackColor = StudioRed,
                                 uncheckedThumbColor = Color.White,
                                 uncheckedTrackColor = Color(0xFFBDBDBD)
                             )
@@ -1439,8 +1517,8 @@ private fun AccountDashboardPage(
             Button(
                 onClick = { languageMenuExpanded = true },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StudioSurfaceAlt,
-                    contentColor = StudioText
+                    containerColor = StudioRed,
+                    contentColor = Color.White
                 )
             ) {
                 Text(
@@ -1472,7 +1550,19 @@ private fun AccountDashboardPage(
             }
         }
 
-        if (authMessage.isNotBlank()) {
+        if (bannerUploadMessage.isNotBlank()) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            bannerUploadMessage,
+            modifier = Modifier.padding(horizontal = 20.dp),
+            color = if (bannerUploadMessage.contains("successfully", ignoreCase = true))
+                green else StudioRed,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+
+    if (authMessage.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
 
             Text(
@@ -1507,7 +1597,8 @@ private data class YouTubeChannelInfo(
     val id: String,
     val title: String,
     val thumbnailUrl: String?,
-    val bannerUrl: String?
+    val bannerUrl: String?,
+    val uploadsPlaylistId: String
 )
 
 private data class YouTubeAccountInfo(
@@ -1602,7 +1693,7 @@ private fun fetchYouTubeChannels(
 
                     val apiUrl =
                         "https://www.googleapis.com/youtube/v3/channels" +
-                        "?part=snippet,brandingSettings&mine=true&maxResults=50$pageQuery"
+                        "?part=snippet,brandingSettings,contentDetails&mine=true&maxResults=50$pageQuery"
 
                     connection = URL(apiUrl).openConnection() as HttpURLConnection
                     connection.requestMethod = "GET"
@@ -1653,7 +1744,13 @@ private fun fetchYouTubeChannels(
                                     ?: thumbnails?.optJSONObject("default")?.optString("url")
                                         ?.takeIf { it.isNotBlank() }
 
-                            allChannels.add(
+                                    val uploadsPlaylistId = item
+                                        .optJSONObject("contentDetails")
+                                        ?.optJSONObject("relatedPlaylists")
+                                        ?.optString("uploads")
+                                        .orEmpty()
+
+                                    allChannels.add(
                                 YouTubeChannelInfo(
                                     id = item.optString("id"),
                                     title = snippet.optString(
@@ -1661,7 +1758,8 @@ private fun fetchYouTubeChannels(
                                         "YouTube Channel"
                                     ),
                                     thumbnailUrl = thumbnail,
-                                    bannerUrl = bannerUrl
+                                    bannerUrl = bannerUrl,
+                                        uploadsPlaylistId = uploadsPlaylistId
                                 )
                             )
                         }
@@ -1696,6 +1794,193 @@ private fun fetchYouTubeChannels(
     }.start()
 }
 
+
+private data class YouTubePlaylistVideo(
+    val id: String,
+    val title: String,
+    val publishedAt: String
+)
+
+private fun fetchRecentUploadedVideos(
+    accessToken: String,
+    uploadsPlaylistId: String,
+    maxResults: Int = 10
+): List<YouTubePlaylistVideo> {
+    require(uploadsPlaylistId.isNotBlank()) {
+        "YouTube uploads playlist is unavailable."
+    }
+
+    val apiUrl = "https://www.googleapis.com/youtube/v3/playlistItems" +
+        "?part=snippet,contentDetails" +
+        "&playlistId=${Uri.encode(uploadsPlaylistId)}" +
+        "&maxResults=${maxResults.coerceIn(1, 50)}"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 20000
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val json = JSONObject(body)
+
+        if (responseCode !in 200..299) {
+            val message = json.optJSONObject("error")
+                ?.optString("message")
+                ?.takeIf { it.isNotBlank() }
+
+            throw IllegalStateException(
+                message ?: "Could not fetch uploaded videos ($responseCode)."
+            )
+        }
+
+        val result = mutableListOf<YouTubePlaylistVideo>()
+        val items = json.optJSONArray("items") ?: return emptyList()
+
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val snippet = item.optJSONObject("snippet") ?: continue
+            val contentDetails = item.optJSONObject("contentDetails")
+            val videoId = contentDetails?.optString("videoId")
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+
+            result.add(
+                YouTubePlaylistVideo(
+                    id = videoId,
+                    title = snippet.optString("title"),
+                    publishedAt = snippet.optString("publishedAt")
+                )
+            )
+        }
+
+        return result
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private data class YouTubeCaptionTrack(
+    val id: String,
+    val language: String,
+    val trackKind: String,
+    val isDraft: Boolean
+)
+
+private fun fetchYouTubeCaptionTracks(
+    accessToken: String,
+    videoId: String
+): List<YouTubeCaptionTrack> {
+    val apiUrl = "https://www.googleapis.com/youtube/v3/captions" +
+        "?part=snippet" +
+        "&videoId=${Uri.encode(videoId)}"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 20000
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val json = JSONObject(body)
+
+        if (responseCode !in 200..299) {
+            val message = json.optJSONObject("error")
+                ?.optString("message")
+                ?.takeIf { it.isNotBlank() }
+
+            throw IllegalStateException(
+                message ?: "Could not fetch captions ($responseCode)."
+            )
+        }
+
+        val tracks = mutableListOf<YouTubeCaptionTrack>()
+        val items = json.optJSONArray("items") ?: return emptyList()
+
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val snippet = item.optJSONObject("snippet") ?: continue
+            val id = item.optString("id").takeIf { it.isNotBlank() }
+                ?: continue
+
+            tracks.add(
+                YouTubeCaptionTrack(
+                    id = id,
+                    language = snippet.optString("language"),
+                    trackKind = snippet.optString("trackKind"),
+                    isDraft = snippet.optBoolean("isDraft", false)
+                )
+            )
+        }
+
+        return tracks.filterNot { it.isDraft }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun downloadYouTubeCaption(
+    accessToken: String,
+    captionId: String
+): String {
+    val apiUrl = "https://www.googleapis.com/youtube/v3/captions/" +
+        "${Uri.encode(captionId)}?tfmt=srt"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+        if (responseCode !in 200..299) {
+            val message = runCatching {
+                JSONObject(body).optJSONObject("error")
+                    ?.optString("message")
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+
+            throw IllegalStateException(
+                message ?: "Could not download captions ($responseCode)."
+            )
+        }
+
+        if (body.isBlank()) {
+            throw IllegalStateException("Caption transcript is empty.")
+        }
+
+        return body
+    } finally {
+        connection.disconnect()
+    }
+}
 
 private data class ExistingYouTubeVideo(
     val id: String,
@@ -1982,6 +2267,106 @@ private fun uploadYouTubeThumbnail(
             }
             throw IllegalStateException(
                 message ?: "YouTube thumbnail update failed ($responseCode)."
+            )
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+
+private fun uploadYouTubeChannelBanner(
+    context: Context,
+    accessToken: String,
+    imageUri: Uri
+) {
+    val resolver = context.contentResolver
+    val mimeType = resolver.getType(imageUri)
+        ?: throw IllegalStateException("Could not identify the selected image.")
+
+    if (mimeType != "image/jpeg" && mimeType != "image/png") {
+        throw IllegalStateException("Please select a JPG or PNG banner image.")
+    }
+
+    val imageBytes = resolver.openInputStream(imageUri)?.use {
+        it.readBytes()
+    } ?: throw IllegalStateException("Could not read the selected banner image.")
+
+    if (imageBytes.isEmpty() || imageBytes.size > 6 * 1024 * 1024) {
+        throw IllegalStateException("Banner image must be non-empty and no larger than 6 MB.")
+    }
+
+    val options = android.graphics.BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    android.graphics.BitmapFactory.decodeByteArray(
+        imageBytes, 0, imageBytes.size, options
+    )
+
+    val width = options.outWidth
+    val height = options.outHeight
+
+    if (width < 2048 || height < 1152) {
+        throw IllegalStateException(
+            "Banner resolution must be at least 2048 x 1152 pixels."
+        )
+    }
+
+    if (width <= 0 || height <= 0 || width * 9L != height * 16L) {
+        throw IllegalStateException(
+            "Banner image must have an exact 16:9 aspect ratio."
+        )
+    }
+
+    val apiUrl =
+        "https://www.googleapis.com/upload/youtube/v3/channelBanners/insert?uploadType=media"
+
+    val connection = URL(apiUrl).openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.setRequestProperty("Content-Type", mimeType)
+        connection.connectTimeout = 20000
+        connection.readTimeout = 60000
+        connection.setFixedLengthStreamingMode(imageBytes.size)
+
+        connection.outputStream.use {
+            it.write(imageBytes)
+        }
+
+        val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+        if (responseCode !in 200..299) {
+            val message = try {
+                JSONObject(body).optJSONObject("error")
+                    ?.optString("message")
+                    ?.takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+
+            throw IllegalStateException(
+                message ?: "YouTube banner upload failed ($responseCode)."
+            )
+        }
+
+        val bannerUrl = try {
+            JSONObject(body).optString("url")
+        } catch (_: Exception) {
+            ""
+        }
+
+        if (bannerUrl.isBlank()) {
+            throw IllegalStateException(
+                "YouTube accepted the request but did not return a banner URL."
             )
         }
     } finally {
@@ -3585,6 +3970,26 @@ class YouTubeBackgroundWorker(
         } else {
             ForegroundInfo(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun requestBackgroundAccessToken(): String? {
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(
+                listOf(
+                    Scope("https://www.googleapis.com/auth/youtube.upload"),
+                    Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
+                    Scope("https://www.googleapis.com/auth/youtube.readonly"),
+                    Scope("https://www.googleapis.com/auth/userinfo.email")
+                )
+            )
+            .build()
+
+        val result = Tasks.await(
+            Identity.getAuthorizationClient(applicationContext).authorize(request)
+        )
+
+        if (result.hasResolution()) return null
+        return result.accessToken?.takeIf { it.isNotBlank() }
     }
 
     override fun doWork(): Result {
