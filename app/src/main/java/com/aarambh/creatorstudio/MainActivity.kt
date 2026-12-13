@@ -56,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -83,9 +85,29 @@ fun KhushalBlogSplash() {
     var showHome by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(2000)
+        kotlinx.coroutines.delay(2500)
         showHome = true
     }
+
+    val welcomeTransition = rememberInfiniteTransition(label = "welcome")
+    val logoScale by welcomeTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logoScale"
+    )
+    val textAlpha by welcomeTransition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "textAlpha"
+    )
 
     if (showHome) {
         KhushalBlogApp()
@@ -96,39 +118,80 @@ fun KhushalBlogSplash() {
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF101014),
-                            Color(0xFF30101F),
-                            Color(0xFF101014)
+                            Color(0xFFFFFFFF),
+                            Color(0xFFF7F7FA),
+                            Color(0xFFF0E8EC)
                         )
                     )
                 ),
             contentAlignment = Alignment.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .size(270.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x33741D35),
+                                Color.Transparent
+                            )
+                        ),
+                        CircleShape
+                    )
+            )
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Image(
                     painter = painterResource(R.drawable.apps_logo),
                     contentDescription = "KHUSHAL BLOG Logo",
-                    modifier = Modifier.size(180.dp),
+                    modifier = Modifier
+                        .size(180.dp)
+                        .graphicsLayer {
+                            scaleX = logoScale
+                            scaleY = logoScale
+                        },
                     contentScale = ContentScale.Fit
                 )
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(25.dp))
+
+                Text(
+                    text = "WELCOME TO",
+                    color = Color(0xFF741D35),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = textAlpha
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 Text(
                     text = "KHUSHAL BLOG🌺",
-                    color = Color.White,
+                    color = Color(0xFF17171C),
                     fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 )
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Text(
                     text = "Create • Analyze • Grow",
-                    color = Color(0xFFFF8EAD),
-                    fontSize = 14.sp
+                    color = Color(0xFFE53950),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(Modifier.height(28.dp))
+
+                Text(
+                    text = "Your Creator Journey Starts Here",
+                    color = Color(0xFF777783),
+                    fontSize = 12.sp
                 )
             }
         }
@@ -585,6 +648,7 @@ val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(StudioBackground)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
@@ -595,15 +659,15 @@ val context = LocalContext.current
             TextButton(
                 onClick = onBack,
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = White,
-                    contentColor = Color.Black
+                    containerColor = Color.Transparent,
+                    contentColor = StudioRed
                 )
             ) {
-                Text("←", color = Color.Black, fontSize = 23.sp)
+                Text("←", color = StudioRed, fontSize = 23.sp)
             }
             Text(
                 if (isGujarati) "સૂચનાઓ" else "Notifications",
-                color = White,
+                color = StudioText,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -614,7 +678,7 @@ val context = LocalContext.current
         if (visibleInfos.isEmpty()) {
             Text(
                 if (isGujarati) "હાલમાં કોઈ સૂચના નથી." else "No notifications yet.",
-                color = Muted,
+                color = StudioMuted,
                 fontSize = 14.sp
             )
         }
@@ -673,7 +737,7 @@ val context = LocalContext.current
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                colors = CardDefaults.cardColors(containerColor = CardBackground)
+                colors = CardDefaults.cardColors(containerColor = StudioSurface)
             ) {
                 Column(Modifier.padding(14.dp)) {
                     Row(
@@ -683,13 +747,13 @@ val context = LocalContext.current
                         Column(Modifier.weight(1f)) {
                             Text(
                                 modeName,
-                                color = Pink,
+                                color = StudioRed,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 displayTitle,
-                                color = White,
+                                color = StudioText,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -704,11 +768,11 @@ val context = LocalContext.current
                                 dismissedIds = updated
                             },
                             colors = ButtonDefaults.textButtonColors(
-                                containerColor = White,
-                                contentColor = Color.Black
+                                containerColor = Color.Transparent,
+                                contentColor = StudioRed
                             )
                         ) {
-                            Text(if (isGujarati) "બંધ કરો" else "Close", color = Pink)
+                            Text(if (isGujarati) "બંધ કરો" else "Close", color = StudioRed)
                         }
                     }
 
@@ -719,7 +783,7 @@ val context = LocalContext.current
                         color = if (
                             info.state == WorkInfo.State.FAILED ||
                             info.state == WorkInfo.State.CANCELLED
-                        ) Color(0xFFFF7777) else ProgressGreen,
+                        ) StudioRed else ProgressGreen,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -737,7 +801,7 @@ val context = LocalContext.current
                             } else {
                                 if (isGujarati) "શરૂ થવાની રાહમાં" else "Waiting to start..."
                             },
-                            color = Muted,
+                            color = StudioMuted,
                             fontSize = 11.sp
                         )
                     } else {
@@ -746,7 +810,7 @@ val context = LocalContext.current
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF45454F))
+                                .background(StudioSurfaceAlt)
                         ) {
                             if (progress > 0) {
                                 Box(
@@ -759,7 +823,7 @@ val context = LocalContext.current
                         }
                         Text(
                             "$progress%",
-                            color = Pink,
+                            color = StudioRed,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -769,8 +833,8 @@ val context = LocalContext.current
                         Spacer(Modifier.height(8.dp))
                         Text(
                             error,
-                            color = if (info.state == WorkInfo.State.SUCCEEDED) Muted
-                                else Color(0xFFFF7777),
+                            color = if (info.state == WorkInfo.State.SUCCEEDED) StudioMuted
+                                else StudioRed,
                             fontSize = 12.sp
                         )
                     }
@@ -1073,207 +1137,315 @@ private fun AccountDashboardPage(
     onLanguageChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    BackHandler(onBack = onBack)
+
     var languageMenuExpanded by remember { mutableStateOf(false) }
+    var autoUpdateEnabled by remember { mutableStateOf(false) }
+
     val account = accounts.firstOrNull()
     val channel = account?.channels?.firstOrNull()
+    val green = Color(0xFF20A464)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(StudioBackground)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
-                Text("←", color = Color.Black, fontSize = 23.sp)
+            TextButton(onClick = onBack) {
+                Text("←", color = StudioMaroon, fontSize = 26.sp)
             }
 
             Text(
                 if (isGujarati) "તમારી YouTube ચેનલ" else "Your YouTube Channel",
                 modifier = Modifier.weight(1f),
-                color = White,
-                fontSize = 21.sp,
+                color = StudioText,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold
             )
 
             TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                 onClick = onConnect,
                 enabled = !authInProgress
             ) {
                 Text(
                     if (authInProgress) "…" else if (account == null) "Connect" else "Change",
-                    color = Pink,
-                    fontSize = 14.sp,
+                    color = StudioRed,
                     fontWeight = FontWeight.Bold
                 )
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-
         if (account == null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = CardBackground),
-                shape = RoundedCornerShape(18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 24.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(StudioSurface)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Text(
+                    if (isGujarati) "Google એકાઉન્ટ જોડો" else "Connect your Google account",
+                    color = StudioText,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    if (isGujarati)
+                        "તમારી YouTube ચેનલ જોવા માટે Google એકાઉન્ટ પસંદ કરો."
+                    else
+                        "Choose your Google account to view your YouTube channel.",
+                    color = StudioMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(Modifier.height(18.dp))
+
+                Button(
+                    onClick = onConnect,
+                    enabled = !authInProgress,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioMaroon
+                    )
                 ) {
                     Text(
-                        if (isGujarati) "Google એકાઉન્ટ જોડો" else "Connect your Google account",
-                        color = White,
-                        fontSize = 18.sp,
+                        if (authInProgress) "Connecting…" else "Connect Google",
+                        color = Color.White
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(StudioSurface)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xFF741D35),
+                                    Color(0xFFE53950),
+                                    Color(0xFF9B5269)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!channel?.bannerUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = channel?.bannerUrl,
+                            contentDescription = "YouTube channel banner",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(43.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "+",
+                                    color = Color.White,
+                                    fontSize = 30.sp
+                                )
+                            }
+
+                            Spacer(Modifier.height(7.dp))
+
+                            Text(
+                                if (isGujarati) "યુટ્યુબ બેનર અપડેટ કરો"
+                                else "UPDATE YOUTUBE BANNER",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 17.dp)
+                        .offset(y = (-34).dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(3.dp)
+                            .clip(CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!channel?.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = channel?.thumbnailUrl,
+                                contentDescription = "YouTube channel profile",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Text(
+                                "▶",
+                                color = StudioRed,
+                                fontSize = 30.sp
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, bottom = 18.dp)
+                        .offset(y = (-22).dp)
+                ) {
+                    Text(
+                        channel?.title
+                            ?: if (isGujarati) "ચેનલ મળી નથી" else "Channel not found",
+                        color = StudioText,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        account.email,
+                        color = StudioMuted,
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(Modifier.height(5.dp))
+
+                    Text(
+                        "Your YouTube Creator Studio",
+                        color = StudioMuted,
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(Modifier.height(15.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(green)
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Text(
+                            if (isGujarati) "Google એકાઉન્ટ જોડાયેલ છે"
+                            else "Google Account Connected",
+                            color = green,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Divider(color = StudioBorder)
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Text(
+                        if (isGujarati) "Auto Update for YouTube"
+                        else "Auto Update for YouTube",
+                        color = StudioText,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Spacer(Modifier.height(8.dp))
 
-                    Text(
-                        if (isGujarati) {
-                            "તમારી YouTube ચેનલ જોવા માટે Google એકાઉન્ટ પસંદ કરો."
-                        } else {
-                            "Choose your Google account to view your YouTube channel."
-                        },
-                        color = Muted,
-                        fontSize = 14.sp
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-
-                    TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
-                        onClick = onConnect,
-                        enabled = !authInProgress
-                    ) {
-                        Text(
-                            if (authInProgress) "Connecting…" else "Connect Google",
-                            color = Pink,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        } else {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = CardBackground),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!channel?.thumbnailUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = channel?.thumbnailUrl,
-                                contentDescription = "YouTube channel image",
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape),
-                                contentScale = ContentScale.Crop
+                        Text(
+                            if (isGujarati) "ઓટો અપડેટ"
+                            else "Enable automatic updates",
+                            modifier = Modifier.weight(1f),
+                            color = StudioMuted,
+                            fontSize = 13.sp
+                        )
+
+                        Switch(
+                            checked = autoUpdateEnabled,
+                            onCheckedChange = { autoUpdateEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = green,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color(0xFFBDBDBD)
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF34343D)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("▶", color = White, fontSize = 26.sp)
-                            }
-                        }
-
-                        Spacer(Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                channel?.title
-                                    ?: if (isGujarati) "ચેનલ મળી નથી" else "Channel not found",
-                                color = White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(5.dp))
-
-                            Text(
-                                account.email,
-                                color = Muted,
-                                fontSize = 12.sp
-                            )
-
-                            Spacer(Modifier.height(7.dp))
-
-                            Text(
-                                if (channel != null) {
-                                    if (isGujarati) "✓ જોડાયેલ ચેનલ" else "✓ Connected channel"
-                                } else {
-                                    if (isGujarati) {
-                                        "આ એકાઉન્ટમાં ચેનલ મળી નથી."
-                                    } else {
-                                        "No YouTube channel was returned for this account."
-                                    }
-                                },
-                                color = if (channel != null) Color(0xFF4CAF50) else Muted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        )
                     }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Divider(color = Color(0x22FFFFFF))
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Text(
-                        if (isGujarati) {
-                            "આ એપ હાલમાં એક Google એકાઉન્ટ અને તેની પ્રથમ મળેલી YouTube ચેનલનો ઉપયોગ કરે છે."
-                        } else {
-                            "This app currently uses one Google account and the first YouTube channel returned for it."
-                        },
-                        color = Muted,
-                        fontSize = 13.sp
-                    )
 
                     Spacer(Modifier.height(12.dp))
 
                     TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
                         onClick = { onDisconnect(account.email) },
                         enabled = !authInProgress
                     ) {
                         Text(
-                            if (isGujarati) "Google એકાઉન્ટ ડિસ્કનેક્ટ કરો" else "Disconnect Google account",
-                            color = Color(0xFFFF7777),
-                            fontSize = 13.sp
+                            if (isGujarati) "Google એકાઉન્ટ ડિસ્કનેક્ટ કરો"
+                            else "Disconnect Google account",
+                            color = StudioRed,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Box {
+        Spacer(Modifier.height(18.dp))
+
+        Box(
+            modifier = Modifier.padding(horizontal = 18.dp)
+        ) {
             Button(
                 onClick = { languageMenuExpanded = true },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = White,
-                    contentColor = Color.Black
+                    containerColor = StudioSurfaceAlt,
+                    contentColor = StudioText
                 )
             ) {
                 Text(
-                    if (isGujarati) "Language: ગુજરાતી" else "Language: English",
+                    if (isGujarati) "Language: ગુજરાતી"
+                    else "Language: English",
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -1289,6 +1461,7 @@ private fun AccountDashboardPage(
                         languageMenuExpanded = false
                     }
                 )
+
                 DropdownMenuItem(
                     text = { Text("ગુજરાતી") },
                     onClick = {
@@ -1301,21 +1474,40 @@ private fun AccountDashboardPage(
 
         if (authMessage.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
+
             Text(
                 authMessage,
-                color = Muted,
+                modifier = Modifier.padding(horizontal = 20.dp),
+                color = StudioMuted,
                 fontSize = 12.sp
             )
         }
 
-        Spacer(Modifier.height(24.dp))
+        if (account != null && channel != null) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                if (isGujarati) "✓ તમારી YouTube ચેનલ સફળતાપૂર્વક જોડાઈ ગઈ છે"
+                else "✓ Your YouTube channel is successfully connected",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                color = green,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
     }
 }
 
 private data class YouTubeChannelInfo(
     val id: String,
     val title: String,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    val bannerUrl: String?
 )
 
 private data class YouTubeAccountInfo(
@@ -1410,7 +1602,7 @@ private fun fetchYouTubeChannels(
 
                     val apiUrl =
                         "https://www.googleapis.com/youtube/v3/channels" +
-                        "?part=snippet&mine=true&maxResults=50$pageQuery"
+                        "?part=snippet,brandingSettings&mine=true&maxResults=50$pageQuery"
 
                     connection = URL(apiUrl).openConnection() as HttpURLConnection
                     connection.requestMethod = "GET"
@@ -1448,6 +1640,10 @@ private fun fetchYouTubeChannels(
                             val item = items.getJSONObject(index)
                             val snippet = item.optJSONObject("snippet") ?: JSONObject()
                             val thumbnails = snippet.optJSONObject("thumbnails")
+                            val bannerUrl = item.optJSONObject("brandingSettings")
+                                ?.optJSONObject("image")
+                                ?.optString("bannerExternalUrl")
+                                ?.takeIf { it.isNotBlank() }
 
                             val thumbnail =
                                 thumbnails?.optJSONObject("high")?.optString("url")
@@ -1464,7 +1660,8 @@ private fun fetchYouTubeChannels(
                                         "title",
                                         "YouTube Channel"
                                     ),
-                                    thumbnailUrl = thumbnail
+                                    thumbnailUrl = thumbnail,
+                                    bannerUrl = bannerUrl
                                 )
                             )
                         }
@@ -2115,10 +2312,12 @@ private fun AnalysisPage(
     onReconnect: () -> Unit
 ) {
     val context = LocalContext.current
+    BackHandler(onBack = onBack)
+    val loveRed = Color(0xFFE41B17)
     val whiteCheckboxColors = androidx.compose.material3.CheckboxDefaults.colors(
-        checkedColor = White,
-        uncheckedColor = White,
-        checkmarkColor = Color.Black
+        checkedColor = Color(0xFF2E9D57),
+        uncheckedColor = StudioBorder,
+        checkmarkColor = Color.White
     )
 
     var uploadInProgress by remember { mutableStateOf(false) }
@@ -2372,14 +2571,14 @@ private fun AnalysisPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+                .background(StudioBackground)
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = onBack) {
+        TextButton(colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = loveRed), onClick = onBack) {
             Text(
                 if (isGujarati) "← પાછા જાઓ" else "← BACK",
-                color = Pink
+                color = loveRed
             )
         }
 
@@ -2387,7 +2586,7 @@ private fun AnalysisPage(
 
         Text(
             if (isGujarati) "ક્રિએટર ડેશબોર્ડ" else "CREATOR DASHBOARD",
-            color = White,
+            color = StudioText,
             fontSize = 25.sp,
             fontWeight = FontWeight.ExtraBold
         )
@@ -2397,7 +2596,7 @@ private fun AnalysisPage(
         Text(
             if (isGujarati) "તમારા વિડિયો માટે કન્ટેન્ટ તૈયાર કરો"
             else "Prepare your YouTube content",
-            color = Muted,
+            color = StudioMuted,
             fontSize = 13.sp
         )
 
@@ -2424,7 +2623,7 @@ private fun AnalysisPage(
         ) {
             Text(
                 if (isGujarati) "થંબનેલ આઇડિયા" else "THUMBNAIL IDEAS",
-                color = White,
+                color = StudioText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -2454,7 +2653,7 @@ private fun AnalysisPage(
             )
             Text(
                 "All",
-                color = White,
+                color = StudioText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -2472,7 +2671,7 @@ private fun AnalysisPage(
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF6B354A), Color(0xFFB94A68))
+                            listOf(Color(0xFFE41B17), Color(0xFFE41B17))
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -2549,7 +2748,7 @@ private fun AnalysisPage(
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF24546A), Color(0xFF397E91))
+                            listOf(Color(0xFF741D35), Color(0xFF741D35))
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -2559,7 +2758,7 @@ private fun AnalysisPage(
                     modifier = Modifier.padding(12.dp)
                 ) {
                     Text(
-                        "VIDEO FRAME",
+                        "THUMBNAIL",
                         color = White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -2592,7 +2791,7 @@ private fun AnalysisPage(
                             }
                         }
                     ) {
-                        Text(if (frameExtracting) "EXTRACTING..." else "CAPTURE FRAME")
+                        Text(if (frameExtracting) "EXTRACTING..." else "GET THUMBNAIL")
                     }
                     if (frameMessage.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -2603,7 +2802,7 @@ private fun AnalysisPage(
         }
 
         if (urlThumbnailMessage.isNotBlank()) {
-            Text(urlThumbnailMessage, color = Muted, fontSize = 11.sp)
+            Text(urlThumbnailMessage, color = StudioMuted, fontSize = 11.sp)
             Spacer(Modifier.height(16.dp))
         }
 
@@ -2618,15 +2817,15 @@ private fun AnalysisPage(
                 checked = updateTitle, onCheckedChange = { updateTitle = it })
             Text(
                 if (isGujarati) "વિડિયો ટાઇટલ" else "VIDEO TITLE",
-                color = White,
+                color = StudioText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
 
             TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("Video Title", title) }) {
-                Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
+                colors = ButtonDefaults.textButtonColors(containerColor = loveRed, contentColor = Color.White),onClick = { copyText("Video Title", title) }) {
+                Text("COPY", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -2634,6 +2833,13 @@ private fun AnalysisPage(
             value = title,
             onValueChange = { title = it },
             modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = loveRed,
+            unfocusedBorderColor = StudioBorder,
+            focusedLabelColor = loveRed,
+            unfocusedLabelColor = StudioMuted,
+            cursorColor = loveRed
+        ),
             label = { Text("Edit your title") },
             singleLine = true
         )
@@ -2649,17 +2855,17 @@ private fun AnalysisPage(
                 checked = updateDescription, onCheckedChange = { updateDescription = it })
             Text(
                 if (isGujarati) "વિડિયો વર્ણન" else "DESCRIPTION",
-                color = White,
+                color = StudioText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
 
             TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),
+                colors = ButtonDefaults.textButtonColors(containerColor = loveRed, contentColor = Color.White),
                 onClick = { copyText("Video Description", description) }
             ) {
-                Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
+                Text("COPY", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -2667,6 +2873,13 @@ private fun AnalysisPage(
             value = description,
             onValueChange = { description = it },
             modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = loveRed,
+            unfocusedBorderColor = StudioBorder,
+            focusedLabelColor = loveRed,
+            unfocusedLabelColor = StudioMuted,
+            cursorColor = loveRed
+        ),
             label = { Text("Edit your description") },
             minLines = 4
         )
@@ -2682,15 +2895,15 @@ private fun AnalysisPage(
                 checked = updateTags, onCheckedChange = { updateTags = it })
             Text(
                 if (isGujarati) "કીવર્ડ્સ અને ટેગ્સ" else "SEO KEYWORDS & TAGS",
-                color = White,
+                color = StudioText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
 
             TextButton(
-                colors = ButtonDefaults.textButtonColors(containerColor = White, contentColor = Color.Black),onClick = { copyText("YouTube Tags", tags) }) {
-                Text("COPY", color = Pink, fontWeight = FontWeight.Bold)
+                colors = ButtonDefaults.textButtonColors(containerColor = loveRed, contentColor = Color.White),onClick = { copyText("YouTube Tags", tags) }) {
+                Text("COPY", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -2698,6 +2911,13 @@ private fun AnalysisPage(
             value = tags,
             onValueChange = { tags = it },
             modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = loveRed,
+            unfocusedBorderColor = StudioBorder,
+            focusedLabelColor = loveRed,
+            unfocusedLabelColor = StudioMuted,
+            cursorColor = loveRed
+        ),
             label = { Text("Edit your tags") },
             minLines = 2
         )
@@ -2708,31 +2928,31 @@ private fun AnalysisPage(
         Spacer(Modifier.height(24.dp))
 
 
-            Text("EDIT EXISTING YOUTUBE VIDEO", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("EDIT EXISTING YOUTUBE VIDEO", color = StudioText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Paste your own YouTube video link above to load its current details. This edits the existing video; it does not upload the video again.",
-                color = Muted,
+                color = StudioMuted,
                 fontSize = 12.sp
             )
             Spacer(Modifier.height(10.dp))
 
             when {
-                videoUrl.isBlank() -> Text("Enter a YouTube video URL on the previous screen.", color = Muted, fontSize = 12.sp)
-                extractYoutubeVideoId(videoUrl) == null -> Text("Please enter a valid YouTube video URL.", color = Color(0xFFFFC36B), fontSize = 12.sp)
+                videoUrl.isBlank() -> Text("Enter a YouTube video URL on the previous screen.", color = StudioMuted, fontSize = 12.sp)
+                extractYoutubeVideoId(videoUrl) == null -> Text("Please enter a valid YouTube video URL.", color = Color(0xFF9A6500), fontSize = 12.sp)
                 existingVideoLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = ProgressGreen, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Loading your existing video details...", color = Muted, fontSize = 12.sp)
+                    Text("Loading your existing video details...", color = StudioMuted, fontSize = 12.sp)
                 }
                 existingVideoError.isNotBlank() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(existingVideoError, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                    Text(existingVideoError, color = Color(0xFFB3261E), fontSize = 12.sp)
                     Button(onClick = onReconnect) {
                         Text("RECONNECT GOOGLE")
                     }
                 }
-                existingVideo != null -> Text("Existing video loaded: ${existingVideo!!.title}", color = Color(0xFF75D69C), fontSize = 12.sp)
-                accessToken.isNullOrBlank() || expectedChannelId.isNullOrBlank() -> Text("Connect your Google account to load your channel video.", color = Color(0xFFFFC36B), fontSize = 12.sp)
+                existingVideo != null -> Text("Existing video loaded: ${existingVideo!!.title}", color = Color(0xFF218447), fontSize = 12.sp)
+                accessToken.isNullOrBlank() || expectedChannelId.isNullOrBlank() -> Text("Connect your Google account to load your channel video.", color = Color(0xFF9A6500), fontSize = 12.sp)
             }
 
             existingVideo?.thumbnailUrl?.let { thumbnail ->
@@ -2750,13 +2970,20 @@ private fun AnalysisPage(
                 Spacer(Modifier.height(14.dp))
 
                   Button(
-                      modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = loveRed,
+            contentColor = Color.White,
+            disabledContainerColor = StudioSurfaceAlt,
+            disabledContentColor = StudioMuted
+        ),
                       enabled = !updateInProgress &&
                             !uploadInProgress &&
                             activeWorkId == null &&
                           !accessToken.isNullOrBlank() &&
-                          (updateTitle || updateDescription || updateTags ||
-                              selectedThumbnailUri != null),
+            (!updateTitle || title.isNotBlank()) &&
+            (updateTitle || updateDescription || updateTags || selectedThumbnailUri != null),
                       onClick = {
                           val video = existingVideo
                           val token = accessToken
@@ -2837,7 +3064,7 @@ private fun AnalysisPage(
                     Text(
                         updateMessage,
                         color = if (updateMessage.contains("successfully", ignoreCase = true))
-                            Color(0xFF75D69C) else Color(0xFFFFC36B),
+                            Color(0xFF218447) else Color(0xFF9A6500),
                         fontSize = 12.sp
                     )
                 }
@@ -2849,7 +3076,7 @@ private fun AnalysisPage(
 Text(
             if (isGujarati) "યુટ્યુબ પર વિડિયો અપલોડ કરો"
             else "UPLOAD VIDEO TO YOUTUBE",
-            color = White,
+            color = StudioText,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
@@ -2864,7 +3091,7 @@ Text(
             } else {
                 "આ વિડિયો Private તરીકે અપલોડ થશે."
             },
-            color = Muted,
+            color = StudioMuted,
             fontSize = 12.sp
         )
 
@@ -2873,18 +3100,20 @@ Text(
         Button(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(0.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF26352D),
-                contentColor = Color.White,
-                disabledContainerColor = Color(0xFF26352D),
-                disabledContentColor = Color.White
-            ),
+            shape = RoundedCornerShape(50),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = loveRed,
+        contentColor = Color.White,
+        disabledContainerColor = StudioSurfaceAlt,
+        disabledContentColor = StudioMuted
+    ),
             enabled = !uploadInProgress &&
                             !updateInProgress &&
                             activeWorkId == null &&
                             videoUri != null &&
-                !accessToken.isNullOrBlank(),
-            onClick = {
+                !accessToken.isNullOrBlank() &&
+        title.isNotBlank(),
+    onClick = {
                 val uri = videoUri
                 val token = accessToken
                 val uploadTitle = title.trim()
@@ -2944,8 +3173,8 @@ Text(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (showProgress) Color(0xFF26352D) else White),
+                    .clip(RoundedCornerShape(50))
+                    .background(if (showProgress) Color(0xFF26352D) else loveRed),
                 contentAlignment = Alignment.Center
             ) {
                 if (showProgress) {
@@ -2963,7 +3192,7 @@ Text(
                         uploadedVideoId.isNotBlank() -> "UPLOAD COMPLETE 100%"
                         else -> "UPLOAD TO YOUTUBE"
                     },
-                    color = if (showProgress) Color.White else Color.Black,
+                    color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -2972,8 +3201,8 @@ Text(
             Spacer(Modifier.height(10.dp))
             Text(
                 uploadMessage,
-                color = if (uploadedVideoId.isNotBlank()) Color(0xFF75D69C)
-                    else Color(0xFFFFC36B),
+                color = if (uploadedVideoId.isNotBlank()) Color(0xFF218447)
+                    else Color(0xFF9A6500),
                 fontSize = 13.sp
             )
         }
@@ -2995,7 +3224,7 @@ Text(
 Text(
             if (isGujarati) "નોંધ: આ નમૂનાનું કન્ટેન્ટ છે. AI વિશ્લેષણ પછી ઉમેરાશે."
             else "Note: This is sample content. AI analysis will be added later.",
-            color = Color(0xFFFFC36B),
+            color = Color(0xFF9A6500),
             fontSize = 12.sp
         )
 
@@ -3014,14 +3243,14 @@ private fun InfoPanel(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                CardBackground,
+            StudioSurface,
                 RoundedCornerShape(14.dp)
             )
             .padding(16.dp)
     ) {
         Text(
             title,
-            color = Muted,
+            color = StudioMuted,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold
         )
@@ -3030,7 +3259,7 @@ private fun InfoPanel(
 
         Text(
             value,
-            color = White,
+            color = StudioText,
             fontSize = 14.sp
         )
     }
