@@ -84,6 +84,7 @@ import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i("AppCheckStatus", "MAIN_ACTIVITY_STARTED")
         Firebase.initialize(context = this)
         if (BuildConfig.DEBUG) {
             Firebase.appCheck.installAppCheckProviderFactory(
