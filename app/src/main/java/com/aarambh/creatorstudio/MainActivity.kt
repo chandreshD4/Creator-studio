@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
             Firebase.appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            Firebase.appCheck.getAppCheckToken(false)
         }
         setContent {
             KhushalBlogSplash()
