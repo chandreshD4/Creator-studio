@@ -90,6 +90,16 @@ class MainActivity : ComponentActivity() {
                 DebugAppCheckProviderFactory.getInstance()
             )
             Firebase.appCheck.getAppCheckToken(false)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        android.util.Log.i("AppCheckStatus", "TOKEN_REQUEST_SUCCESS")
+                    } else {
+                        android.util.Log.e(
+                            "AppCheckStatus",
+                            "TOKEN_REQUEST_FAILED: ${task.exception?.javaClass?.simpleName}"
+                        )
+                    }
+                }
         }
         setContent {
             KhushalBlogSplash()
