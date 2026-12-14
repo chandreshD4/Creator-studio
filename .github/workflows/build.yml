@@ -68,7 +68,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: khushalblog
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: gradle assembleDebug --no-daemon -Pfirebase.appcheck.configFile="$RUNNER_TEMP/firebase-appcheck.json"
+        run: gradle assembleDebug --no-daemon --info --rerun-tasks -Pfirebase.appcheck.configFile="$RUNNER_TEMP/firebase-appcheck.json"
 
       - name: Remove temporary App Check config
         if: always()
