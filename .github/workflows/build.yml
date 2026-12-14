@@ -43,13 +43,36 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore/khushalblog.jks"
           chmod 600 "$RUNNER_TEMP/keystore/khushalblog.jks"
 
+      - name: Prepare Firebase App Check debug token
+        env:
+          APP_CHECK_DEBUG_TOKEN: ${{ secrets.APP_CHECK_DEBUG_TOKEN }}
+        run: |
+          test -n "$APP_CHECK_DEBUG_TOKEN"
+          python3 - <<'PYJSON'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "firebase-appcheck.json"
+          data = {
+              "tokens": {
+                  "1:363148642877:android:55f26b4030f6e58b13b854":
+                      os.environ["APP_CHECK_DEBUG_TOKEN"]
+              }
+          }
+          path.write_text(json.dumps(data))
+          path.chmod(0o600)
+          PYJSON
+
       - name: Build Signed Debug APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/keystore/khushalblog.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: khushalblog
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon -Pfirebase.appcheck.configFile="$RUNNER_TEMP/firebase-appcheck.json"
+
+      - name: Remove temporary App Check config
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-appcheck.json"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
