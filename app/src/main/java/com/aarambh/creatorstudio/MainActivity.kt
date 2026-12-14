@@ -76,6 +76,7 @@ import coil.compose.AsyncImage
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 import com.google.firebase.Firebase
 import com.google.firebase.appcheck.appCheck
 import com.google.firebase.initialize
@@ -2710,6 +2711,11 @@ private fun AnalysisPage(
     onReconnect: () -> Unit
 ) {
     val context = LocalContext.current
+
+    val aiTestScope = rememberCoroutineScope()
+    var aiTestLoading by remember { mutableStateOf(false) }
+    var aiTestMessage by remember { mutableStateOf("") }
+
     BackHandler(onBack = onBack)
     val loveRed = Color(0xFFE41B17)
     val whiteCheckboxColors = androidx.compose.material3.CheckboxDefaults.colors(
@@ -3326,7 +3332,51 @@ private fun AnalysisPage(
         Spacer(Modifier.height(24.dp))
 
 
-            Text("EDIT EXISTING YOUTUBE VIDEO", color = StudioText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !aiTestLoading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = loveRed,
+                            contentColor = Color.White
+                        ),
+                        onClick = {
+                            aiTestScope.launch {
+                                aiTestLoading = true
+                                aiTestMessage = "Connecting to Firebase AI Logic..."
+                                try {
+                                    aiTestMessage =
+                                        FirebaseAiService.generateConnectionTest()
+                                } catch (e: Exception) {
+                                    aiTestMessage = "AI test failed: " +
+                                        (e.message ?: e.javaClass.simpleName).take(220)
+                                } finally {
+                                    aiTestLoading = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (aiTestLoading) "TESTING AI..."
+                            else "TEST AI CONNECTION",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (aiTestMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            aiTestMessage,
+                            color = if (aiTestMessage.startsWith("AI test failed"))
+                                Color(0xFFB3261E) else loveRed,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Text("EDIT EXISTING YOUTUBE VIDEO", color = StudioText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Paste your own YouTube video link above to load its current details. This edits the existing video; it does not upload the video again.",
