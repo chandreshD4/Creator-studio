@@ -3341,8 +3341,10 @@ private fun AnalysisPage(
                     enabled = !aiSeoLoading && videoUrl.isNotBlank() &&
                         extractYoutubeVideoId(videoUrl) != null,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = loveRed,
-                        contentColor = Color.White
+                         containerColor = loveRed,
+                         contentColor = Color.White,
+                         disabledContainerColor = Color(0xFFFFB3B0),
+                         disabledContentColor = Color.White
                     ),
                     onClick = {
                         aiTestScope.launch {
@@ -3368,8 +3370,8 @@ private fun AnalysisPage(
                                 tags = generatedTags
                                 aiSeoMessage = "AI SEO generated successfully. Please review before updating."
                             } catch (e: Exception) {
-                                aiSeoMessage = "AI SEO failed: " +
-                                    (e.message ?: e.javaClass.simpleName).take(220)
+                                aiSeoMessage = "AI SEO failed [" + e.javaClass.simpleName + "]: " +
+                                    (e.message ?: "No error details available")
                             } finally {
                                 aiSeoLoading = false
                             }
