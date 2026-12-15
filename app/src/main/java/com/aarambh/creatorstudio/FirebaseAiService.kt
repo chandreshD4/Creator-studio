@@ -6,6 +6,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,7 +18,14 @@ object FirebaseAiService {
         withContext(Dispatchers.IO) {
             val model = Firebase.ai(
                 backend = GenerativeBackend.googleAI()
-            ).generativeModel("gemini-4-hydrogen")
+            ).generativeModel(
+                modelName = "gemini-4-hydrogen",
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                }
+            )
 
             val response = model.generateContent(
                 "नमस्ते! KHUSHAL BLOG ऐप के AI कनेक्शन की जाँच करो। केवल लिखो: AI CONNECTION SUCCESSFUL"
@@ -45,7 +55,14 @@ object FirebaseAiService {
 
             val model = Firebase.ai(
                 backend = GenerativeBackend.googleAI()
-            ).generativeModel("gemini-4-hydrogen")
+            ).generativeModel(
+                modelName = "gemini-4-hydrogen",
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                }
+            )
 
             val prompt = content {
                 fileData(mimeType = "video/mp4", uri = videoUrl)

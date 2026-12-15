@@ -2795,6 +2795,10 @@ private fun AnalysisPage(
     var aiSeoLoading by remember { mutableStateOf(false) }
     var aiSeoMessage by remember { mutableStateOf("") }
     var aiSeoGeneratedForUrl by remember(videoUrl) { mutableStateOf("") }
+    var aiSeoRequestInFlight by remember { mutableStateOf(false) }
+    var aiSeoQuotaBlocked by remember { mutableStateOf(false) }
+
+
 
     BackHandler(onBack = onBack)
     val loveRed = Color(0xFFE41B17)
@@ -2838,6 +2842,56 @@ private fun AnalysisPage(
 
     var tags by remember(videoName, videoUrl) {
         mutableStateOf("youtube, video, creator, trending, shorts, entertainment")
+    }
+
+    fun generateAiSeo() {
+        if (aiSeoRequestInFlight || aiSeoQuotaBlocked ||
+            aiSeoGeneratedForUrl == videoUrl ||
+            extractYoutubeVideoId(videoUrl) == null
+        ) return
+
+        aiSeoRequestInFlight = true
+        aiSeoLoading = true
+        aiSeoMessage = "Analyzing video and generating SEO..."
+
+        aiTestScope.launch {
+            try {
+                val result = FirebaseAiService.generateVideoSeo(videoUrl)
+                val generatedTitle = Regex("(?is)TITLE:\\s*(.*?)\\s*DESCRIPTION:")
+                    .find(result)?.groupValues?.get(1)?.trim()
+                val generatedDescription = Regex("(?is)DESCRIPTION:\\s*(.*?)\\s*TAGS:")
+                    .find(result)?.groupValues?.get(1)?.trim()
+                val generatedTags = Regex("(?is)TAGS:\\s*(.*)$")
+                    .find(result)?.groupValues?.get(1)?.trim()
+
+                if (generatedTitle.isNullOrBlank() ||
+                    generatedDescription.isNullOrBlank() ||
+                    generatedTags.isNullOrBlank()
+                ) {
+                    throw IllegalStateException("AI जवाब का format सही नहीं है। दोबारा कोशिश करें।")
+                }
+
+                title = generatedTitle
+                description = generatedDescription
+                tags = generatedTags
+                aiSeoGeneratedForUrl = videoUrl
+                aiSeoMessage = "AI SEO generated successfully. Please review before updating."
+            } catch (e: Exception) {
+                val errorType = e.javaClass.simpleName
+                if (errorType.contains("QuotaExceeded", ignoreCase = true) ||
+                    (e.message ?: "").contains("quota", ignoreCase = true)
+                ) {
+                    aiSeoQuotaBlocked = true
+                    aiSeoMessage = "Free AI quota exhausted. Please wait before trying again."
+                } else {
+                    aiSeoMessage = "AI SEO failed [$errorType]: " +
+                        (e.message ?: "Please try again later.").take(220)
+                }
+            } finally {
+                aiSeoRequestInFlight = false
+                aiSeoLoading = false
+            }
+        }
     }
 
 
@@ -3029,41 +3083,9 @@ private fun AnalysisPage(
     }
 
     LaunchedEffect(autoSeoRequestId) {
-        if (autoSeoRequestId > 0 && !aiSeoLoading &&
-            extractYoutubeVideoId(videoUrl) != null
-        ) {
+        if (autoSeoRequestId > 0) {
             onAutoSeoConsumed()
-            aiTestScope.launch {
-                aiSeoLoading = true
-                aiSeoMessage = "Analyzing video and generating SEO..."
-                try {
-                    val result = FirebaseAiService.generateVideoSeo(videoUrl)
-                    val generatedTitle = Regex("(?is)TITLE:\\s*(.*?)\\s*DESCRIPTION:")
-                        .find(result)?.groupValues?.get(1)?.trim()
-                    val generatedDescription = Regex("(?is)DESCRIPTION:\\s*(.*?)\\s*TAGS:")
-                        .find(result)?.groupValues?.get(1)?.trim()
-                    val generatedTags = Regex("(?is)TAGS:\\s*(.*)$")
-                        .find(result)?.groupValues?.get(1)?.trim()
-
-                    if (generatedTitle.isNullOrBlank() ||
-                        generatedDescription.isNullOrBlank() ||
-                        generatedTags.isNullOrBlank()
-                    ) {
-                        throw IllegalStateException("AI जवाब का format सही नहीं है। दोबारा कोशिश करें।")
-                    }
-
-                    title = generatedTitle
-                    description = generatedDescription
-                    tags = generatedTags
-                    aiSeoGeneratedForUrl = videoUrl
-                    aiSeoMessage = "AI SEO generated successfully. Please review before updating."
-                } catch (e: Exception) {
-                    aiSeoMessage = "AI SEO failed [" + e.javaClass.simpleName + "]: " +
-                        (e.message ?: "No error details available")
-                } finally {
-                    aiSeoLoading = false
-                }
-            }
+            generateAiSeo()
         }
     }
 
@@ -3476,9 +3498,44 @@ private fun AnalysisPage(
             Spacer(Modifier.height(16.dp))
 
                     Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !aiSeoLoading && !aiSeoRequestInFlight &&
+                            !aiSeoQuotaBlocked && aiSeoGeneratedForUrl != videoUrl &&
+                            videoUrl.isNotBlank() &&
+                            extractYoutubeVideoId(videoUrl) != null,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = loveRed,
+                            contentColor = Color.White,
+                            disabledContainerColor = Color(0xFFFFB3B0),
+                            disabledContentColor = Color.White
+                        ),
+                        onClick = { generateAiSeo() }
+                    ) {
+                        Text(
+                            if (aiSeoLoading) "ANALYZING VIDEO..."
+                            else "GENERATE AI SEO",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (aiSeoMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            aiSeoMessage,
+                            color = if (
+                                aiSeoMessage.startsWith("AI SEO failed") ||
+                                aiSeoMessage.contains("quota", ignoreCase = true)
+                            ) Color(0xFFB3261E) else loveRed,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Button(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !aiSeoLoading && videoUrl.isNotBlank() &&
-                        extractYoutubeVideoId(videoUrl) != null,
+                    enabled = !aiTestLoading,
+
                     colors = ButtonDefaults.buttonColors(
                          containerColor = loveRed,
                          contentColor = Color.White,
@@ -3487,73 +3544,19 @@ private fun AnalysisPage(
                     ),
                     onClick = {
                         aiTestScope.launch {
-                            aiSeoLoading = true
-                            aiSeoMessage = "Analyzing video and generating SEO..."
+                            aiTestLoading = true
+                            aiTestMessage = "Connecting to Firebase AI Logic..."
                             try {
-                                val result = FirebaseAiService.generateVideoSeo(videoUrl)
-                                val generatedTitle = Regex("(?is)TITLE:\\s*(.*?)\\s*DESCRIPTION:")
-                                    .find(result)?.groupValues?.get(1)?.trim()
-                                val generatedDescription = Regex("(?is)DESCRIPTION:\\s*(.*?)\\s*TAGS:")
-                                    .find(result)?.groupValues?.get(1)?.trim()
-                                val generatedTags = Regex("(?is)TAGS:\\s*(.*)$")
-                                    .find(result)?.groupValues?.get(1)?.trim()
-
-                                if (generatedTitle.isNullOrBlank() ||
-                                    generatedDescription.isNullOrBlank() ||
-                                    generatedTags.isNullOrBlank()) {
-                                    throw IllegalStateException("AI जवाब का format सही नहीं है। दोबारा कोशिश करें।")
-                                }
-
-                                title = generatedTitle
-                                description = generatedDescription
-                                tags = generatedTags
-                                aiSeoMessage = "AI SEO generated successfully. Please review before updating."
+                                aiTestMessage =
+                                    FirebaseAiService.generateConnectionTest()
                             } catch (e: Exception) {
-                                aiSeoMessage = "AI SEO failed [" + e.javaClass.simpleName + "]: " +
-                                    (e.message ?: "No error details available")
+                                aiTestMessage = "AI test failed: " +
+                                    (e.message ?: e.javaClass.simpleName).take(220)
                             } finally {
-                                aiSeoLoading = false
+                                aiTestLoading = false
                             }
                         }
                     }
-                ) {
-                    Text(
-                        if (aiSeoLoading) "ANALYZING VIDEO..." else "GENERATE AI SEO",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (aiSeoMessage.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        aiSeoMessage,
-                        color = if (aiSeoMessage.startsWith("AI SEO failed"))
-                            Color(0xFFB3261E) else loveRed,
-                        fontSize = 12.sp
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !aiTestLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = loveRed,
-                            contentColor = Color.White
-                        ),
-                        onClick = {
-                            aiTestScope.launch {
-                                aiTestLoading = true
-                                aiTestMessage = "Connecting to Firebase AI Logic..."
-                                try {
-                                    aiTestMessage =
-                                        FirebaseAiService.generateConnectionTest()
-                                } catch (e: Exception) {
-                                    aiTestMessage = "AI test failed: " +
-                                        (e.message ?: e.javaClass.simpleName).take(220)
-                                } finally {
-                                    aiTestLoading = false
-                                }
-                            }
-                        }
                     ) {
                         Text(
                             if (aiTestLoading) "TESTING AI..."
