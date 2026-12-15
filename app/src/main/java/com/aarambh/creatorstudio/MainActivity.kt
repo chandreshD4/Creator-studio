@@ -41,6 +41,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.tasks.Tasks
@@ -279,6 +280,7 @@ fun KhushalBlogApp() {
         mutableStateOf(rootWorkPrefs.getString("screen_video_name", "") ?: "")
     }
     var showAnalysis by remember { mutableStateOf(false) }
+    var autoSeoRequestId by remember { mutableStateOf(0) }
     var showAccountDashboard by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
@@ -321,6 +323,68 @@ fun KhushalBlogApp() {
         }
     }
 
+
+    val refreshYouTubeAccessToken: (
+        String,
+        String,
+        String,
+        (String?) -> Unit
+    ) -> Unit = { oldToken, expectedEmail, expectedChannelId, onResult ->
+        Thread {
+            try {
+                val client = Identity.getAuthorizationClient(context)
+                Tasks.await(
+                    client.clearToken(
+                        ClearTokenRequest.builder()
+                            .setToken(oldToken)
+                            .build()
+                    )
+                )
+
+                val request = AuthorizationRequest.builder()
+                    .setRequestedScopes(
+                        listOf(
+                            Scope("https://www.googleapis.com/auth/youtube.upload"),
+                            Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
+                            Scope("https://www.googleapis.com/auth/youtube.readonly"),
+                            Scope("https://www.googleapis.com/auth/userinfo.email")
+                        )
+                    )
+                    .build()
+
+                val result = Tasks.await(client.authorize(request))
+                if (result.hasResolution()) {
+                    Handler(Looper.getMainLooper()).post { onResult(null) }
+                } else {
+                    val newToken = result.accessToken
+                    if (newToken.isNullOrBlank()) {
+                        Handler(Looper.getMainLooper()).post { onResult(null) }
+                    } else {
+                        fetchGoogleAccount(newToken) { account, _ ->
+                            val validAccount = account != null &&
+                                account.email.equals(expectedEmail, ignoreCase = true) &&
+                                account.channels.firstOrNull()?.id == expectedChannelId
+
+                            Handler(Looper.getMainLooper()).post {
+                                if (validAccount) {
+                                    val verifiedAccount = account!!
+                                    youtubeAccounts = listOf(verifiedAccount)
+                                    selectedChannelKey = verifiedAccount.channels.firstOrNull()?.let {
+                                        "${verifiedAccount.email.lowercase()}|${it.id}"
+                                    }
+                                    onResult(newToken)
+                                } else {
+                                    onResult(null)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                Handler(Looper.getMainLooper()).post { onResult(null) }
+            }
+        }.start()
+    }
 
     val authorizationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -537,8 +601,10 @@ fun KhushalBlogApp() {
                     videoUrl = videoUrl,
                     videoType = videoType,
                     videoUri = selectedVideo,
+                    autoSeoRequestId = autoSeoRequestId,
                     accessToken = youtubeAccounts.firstOrNull()?.accessToken,
                                     expectedChannelId = youtubeAccounts.firstOrNull()?.channels?.firstOrNull()?.id,
+                    expectedEmail = youtubeAccounts.firstOrNull()?.email,
                     onBack = {
                         if (rootWorkPrefs.getBoolean("work_finished", false)) {
                             rootWorkPrefs.edit()
@@ -549,7 +615,9 @@ fun KhushalBlogApp() {
                         }
                         showAnalysis = false
                     },
-                    onReconnect = connectGoogleAccount
+                    onReconnect = connectGoogleAccount,
+                    onRefreshAccessToken = refreshYouTubeAccessToken,
+                    onAutoSeoConsumed = { autoSeoRequestId = 0 }
                 )
             } else if (showNotifications) {
                 NotificationsPage(
@@ -641,6 +709,7 @@ fun KhushalBlogApp() {
                                 .putString("screen_video_name", selectedVideoName)
                                 .putString("screen_video_type", videoType)
                                 .apply()
+                            if (validUrl) autoSeoRequestId += 1
                             showAnalysis = true
                         }
                     }
@@ -1996,6 +2065,8 @@ private fun downloadYouTubeCaption(
     }
 }
 
+private class YouTubeApiException(val statusCode: Int, message: String) : IllegalStateException(message)
+
 private data class ExistingYouTubeVideo(
     val id: String,
     val channelId: String,
@@ -2036,7 +2107,8 @@ private fun fetchExistingYouTubeVideo(
             val message = json.optJSONObject("error")
                 ?.optString("message")
                 ?.takeIf { it.isNotBlank() }
-            throw IllegalStateException(
+            throw YouTubeApiException(
+                responseCode,
                 message ?: "Could not fetch YouTube video ($responseCode)."
             )
         }
@@ -2144,7 +2216,8 @@ private fun updateExistingYouTubeVideo(
             } catch (_: Exception) {
                 null
             }
-            throw IllegalStateException(
+            throw YouTubeApiException(
+                responseCode,
                 message ?: "YouTube update failed ($responseCode)."
             )
         }
@@ -2705,10 +2778,14 @@ private fun AnalysisPage(
     videoUrl: String,
     videoType: String,
     videoUri: Uri?,
+    autoSeoRequestId: Int,
     accessToken: String?,
     expectedChannelId: String?,
+    expectedEmail: String?,
     onBack: () -> Unit,
-    onReconnect: () -> Unit
+    onReconnect: () -> Unit,
+    onRefreshAccessToken: (String, String, String, (String?) -> Unit) -> Unit,
+    onAutoSeoConsumed: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -2717,6 +2794,7 @@ private fun AnalysisPage(
     var aiTestMessage by remember { mutableStateOf("") }
     var aiSeoLoading by remember { mutableStateOf(false) }
     var aiSeoMessage by remember { mutableStateOf("") }
+    var aiSeoGeneratedForUrl by remember(videoUrl) { mutableStateOf("") }
 
     BackHandler(onBack = onBack)
     val loveRed = Color(0xFFE41B17)
@@ -2916,21 +2994,76 @@ private fun AnalysisPage(
 
                     Handler(Looper.getMainLooper()).post {
                         existingVideo = result
-                        title = result.title
-                        description = result.description
-                        tags = result.tags.joinToString(", ")
+                        if (aiSeoGeneratedForUrl != videoUrl) {
+                            title = result.title
+                            description = result.description
+                            tags = result.tags.joinToString(", ")
+                        }
                         existingVideoLoading = false
                     }
                 } catch (e: Exception) {
-                    Handler(Looper.getMainLooper()).post {
-                        existingVideoError = e.message
-                            ?: "Could not load existing YouTube video."
-                        existingVideoLoading = false
+                    if (e is YouTubeApiException &&
+                        e.statusCode == 401 &&
+                        !expectedEmail.isNullOrBlank()
+                    ) {
+                        onRefreshAccessToken(token, expectedEmail, channelId) { refreshedToken ->
+                            if (refreshedToken.isNullOrBlank()) {
+                                existingVideoError = "Google authorization expired. Please reconnect your YouTube account and try again."
+                                existingVideoLoading = false
+                            } else {
+                                existingVideoError = ""
+                            }
+                        }
+                    } else {
+                        Handler(Looper.getMainLooper()).post {
+                            existingVideoError = e.message
+                                ?: "Could not load existing YouTube video."
+                            existingVideoLoading = false
+                        }
                     }
                 }
             }.start()
         } else {
             existingVideoLoading = false
+        }
+    }
+
+    LaunchedEffect(autoSeoRequestId) {
+        if (autoSeoRequestId > 0 && !aiSeoLoading &&
+            extractYoutubeVideoId(videoUrl) != null
+        ) {
+            onAutoSeoConsumed()
+            aiTestScope.launch {
+                aiSeoLoading = true
+                aiSeoMessage = "Analyzing video and generating SEO..."
+                try {
+                    val result = FirebaseAiService.generateVideoSeo(videoUrl)
+                    val generatedTitle = Regex("(?is)TITLE:\\s*(.*?)\\s*DESCRIPTION:")
+                        .find(result)?.groupValues?.get(1)?.trim()
+                    val generatedDescription = Regex("(?is)DESCRIPTION:\\s*(.*?)\\s*TAGS:")
+                        .find(result)?.groupValues?.get(1)?.trim()
+                    val generatedTags = Regex("(?is)TAGS:\\s*(.*)$")
+                        .find(result)?.groupValues?.get(1)?.trim()
+
+                    if (generatedTitle.isNullOrBlank() ||
+                        generatedDescription.isNullOrBlank() ||
+                        generatedTags.isNullOrBlank()
+                    ) {
+                        throw IllegalStateException("AI जवाब का format सही नहीं है। दोबारा कोशिश करें।")
+                    }
+
+                    title = generatedTitle
+                    description = generatedDescription
+                    tags = generatedTags
+                    aiSeoGeneratedForUrl = videoUrl
+                    aiSeoMessage = "AI SEO generated successfully. Please review before updating."
+                } catch (e: Exception) {
+                    aiSeoMessage = "AI SEO failed [" + e.javaClass.simpleName + "]: " +
+                        (e.message ?: "No error details available")
+                } finally {
+                    aiSeoLoading = false
+                }
+            }
         }
     }
 
@@ -3223,7 +3356,7 @@ private fun AnalysisPage(
                 checked = updateTitle, onCheckedChange = { updateTitle = it })
             Text(
                 if (isGujarati) "વિડિયો ટાઇટલ" else "VIDEO TITLE",
-                color = StudioText,
+                color = loveRed,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -3244,6 +3377,8 @@ private fun AnalysisPage(
             unfocusedBorderColor = StudioBorder,
             focusedLabelColor = loveRed,
             unfocusedLabelColor = StudioMuted,
+            focusedTextColor = StudioText,
+            unfocusedTextColor = StudioText,
             cursorColor = loveRed
         ),
             label = { Text("Edit your title") },
@@ -3261,7 +3396,7 @@ private fun AnalysisPage(
                 checked = updateDescription, onCheckedChange = { updateDescription = it })
             Text(
                 if (isGujarati) "વિડિયો વર્ણન" else "DESCRIPTION",
-                color = StudioText,
+                color = loveRed,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -3278,12 +3413,14 @@ private fun AnalysisPage(
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(180.dp),
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedBorderColor = loveRed,
             unfocusedBorderColor = StudioBorder,
             focusedLabelColor = loveRed,
             unfocusedLabelColor = StudioMuted,
+            focusedTextColor = StudioText,
+            unfocusedTextColor = StudioText,
             cursorColor = loveRed
         ),
             label = { Text("Edit your description") },
@@ -3301,7 +3438,7 @@ private fun AnalysisPage(
                 checked = updateTags, onCheckedChange = { updateTags = it })
             Text(
                 if (isGujarati) "કીવર્ડ્સ અને ટેગ્સ" else "SEO KEYWORDS & TAGS",
-                color = StudioText,
+                color = loveRed,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -3322,6 +3459,8 @@ private fun AnalysisPage(
             unfocusedBorderColor = StudioBorder,
             focusedLabelColor = loveRed,
             unfocusedLabelColor = StudioMuted,
+            focusedTextColor = StudioText,
+            unfocusedTextColor = StudioText,
             cursorColor = loveRed
         ),
             label = { Text("Edit your tags") },
@@ -3577,7 +3716,7 @@ private fun AnalysisPage(
                 }
             }
 
-        if (existingVideo == null) {
+        if (videoUri != null && extractYoutubeVideoId(videoUrl) == null) {
             Spacer(Modifier.height(24.dp))
 
 Text(
@@ -4094,36 +4233,64 @@ class YouTubeBackgroundWorker(
         }
     }
 
-    private fun requestBackgroundAccessToken(): String? {
-        val request = AuthorizationRequest.builder()
-            .setRequestedScopes(
-                listOf(
-                    Scope("https://www.googleapis.com/auth/youtube.upload"),
-                    Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
-                    Scope("https://www.googleapis.com/auth/youtube.readonly"),
-                    Scope("https://www.googleapis.com/auth/userinfo.email")
+    private fun requestBackgroundAccessToken(invalidToken: String? = null): String? {
+        val client = Identity.getAuthorizationClient(applicationContext)
+
+        if (!invalidToken.isNullOrBlank()) {
+            Tasks.await(
+                client.clearToken(
+                    ClearTokenRequest.builder()
+                        .setToken(invalidToken)
+                        .build()
                 )
             )
+        }
+
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(
+                Scope("https://www.googleapis.com/auth/youtube.upload"),
+                Scope("https://www.googleapis.com/auth/youtube.force-ssl"),
+                Scope("https://www.googleapis.com/auth/youtube.readonly"),
+                Scope("https://www.googleapis.com/auth/userinfo.email")
+            ))
             .build()
 
-        val result = Tasks.await(
-            Identity.getAuthorizationClient(applicationContext).authorize(request)
-        )
-
+        val result = Tasks.await(client.authorize(request))
         if (result.hasResolution()) return null
         return result.accessToken?.takeIf { it.isNotBlank() }
     }
 
     override fun doWork(): Result {
-        val token = inputData.getString(KEY_TOKEN)
+        val inputToken = inputData.getString(KEY_TOKEN)
             ?: return Result.failure(errorData("Google access token is missing."))
 
         return try {
             setForegroundAsync(foregroundInfo("Preparing YouTube task...")).get()
 
             when (inputData.getString(KEY_MODE)) {
-                "upload" -> performUpload(token)
-                "update" -> performUpdate(token)
+                "upload" -> performUpload(inputToken)
+
+                "update" -> {
+                    var token = try {
+                        requestBackgroundAccessToken()
+                    } catch (_: Exception) {
+                        null
+                    } ?: inputToken
+
+                    try {
+                        performUpdate(token)
+                    } catch (e: YouTubeApiException) {
+                        if (e.statusCode != 401) throw e
+
+                        token = requestBackgroundAccessToken(token)
+                            ?: return Result.failure(
+                                errorData("Google authorization needs attention. Open the app, reconnect your YouTube account, and try UPDATE again.")
+                            )
+
+                        performUpdate(token)
+                    }
+                }
+
                 else -> Result.failure(errorData("Unknown YouTube task."))
             }
         } catch (e: Exception) {

@@ -50,16 +50,30 @@ object FirebaseAiService {
             val prompt = content {
                 fileData(mimeType = "video/mp4", uri = videoUrl)
                 text("""
-                    Analyze the actual video, including its visuals and audio.
-                    Generate YouTube SEO metadata based only on the video content.
-                    Do not invent events, products, people, or claims.
+                    Carefully analyze the actual video's visuals, spoken audio, and meaningful on-screen text.
+                    First identify the dominant spoken language. If there is no speech, use the dominant language of meaningful on-screen text. If neither is available, use natural English.
+
+                    LANGUAGE RULES:
+                    - Write TITLE and DESCRIPTION entirely in the detected language.
+                    - Preserve natural Hindi, Gujarati, English, or any other detected language.
+                    - Do not translate into English unnecessarily.
+                    - Write TAGS in English using relevant searchable keywords.
+
+                    SEO QUALITY:
+                    - Create one professional, compelling, accurate YouTube title under 100 characters.
+                    - Make the description engaging and informative, based only on the actual video.
+                    - Use natural keywords without keyword stuffing.
+                    - Organize the description into readable paragraphs with proper spacing.
+                    - Use a few relevant emojis only where appropriate.
+                    - Add a suitable viewer engagement line when appropriate.
+                    - Put 3 to 5 relevant hashtags at the very end of the description.
+                    - Never invent people, events, products, locations, dialogue, or claims.
+                    - Do not include explanations or language-detection notes.
 
                     Return exactly this format:
-                    TITLE: (one compelling, accurate title)
-                    DESCRIPTION: (engaging YouTube description with relevant keywords)
-                    TAGS: (comma-separated relevant tags)
-
-                    Keep the title concise and suitable for YouTube.
+                    TITLE: (professional title in the detected language)
+                    DESCRIPTION: (well-formatted description in the same language, hashtags at the end)
+                    TAGS: (comma-separated English SEO tags)
                 """.trimIndent())
             }
 
