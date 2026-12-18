@@ -1244,6 +1244,144 @@ private fun HomePage(
 }
 
 @Composable
+private fun VisibilitySettingsSection(
+    isGujarati: Boolean,
+    prefs: android.content.SharedPreferences
+) {
+    val context = LocalContext.current
+    var visibility by remember {
+        mutableStateOf(prefs.getString("youtube_visibility", "public") ?: "public")
+    }
+    var scheduleAt by remember {
+        mutableStateOf(prefs.getLong("youtube_schedule_publish_at", 0L))
+    }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var scheduleMessage by remember { mutableStateOf("") }
+
+    fun openSchedulePicker() {
+        val now = java.util.Calendar.getInstance()
+        android.app.DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                val selected = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, year)
+                    set(java.util.Calendar.MONTH, month)
+                    set(java.util.Calendar.DAY_OF_MONTH, day)
+                }
+                android.app.TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        selected.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        selected.set(java.util.Calendar.MINUTE, minute)
+                        selected.set(java.util.Calendar.SECOND, 0)
+                        selected.set(java.util.Calendar.MILLISECOND, 0)
+                        val millis = selected.timeInMillis
+                        if (millis > System.currentTimeMillis()) {
+                            scheduleAt = millis
+                            prefs.edit().putLong("youtube_schedule_publish_at", millis).apply()
+                            scheduleMessage = ""
+                        } else {
+                            scheduleMessage = if (isGujarati) "ભવિષ્યનો સમય પસંદ કરો."
+                                else "Please choose a future time."
+                        }
+                    },
+                    now.get(java.util.Calendar.HOUR_OF_DAY),
+                    now.get(java.util.Calendar.MINUTE),
+                    false
+                ).show()
+            },
+            now.get(java.util.Calendar.YEAR),
+            now.get(java.util.Calendar.MONTH),
+            now.get(java.util.Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.minDate = System.currentTimeMillis()
+        }.show()
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            if (isGujarati) "વિડિયો Visibility" else "Video Visibility",
+            color = StudioText,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (isGujarati) "Publish સેટિંગ" else "Publish setting",
+                modifier = Modifier.weight(1f),
+                color = StudioMuted,
+                fontSize = 13.sp
+            )
+            TextButton(onClick = { menuExpanded = true }) {
+                Text(
+                    when (visibility) {
+                        "private" -> "Private"
+                        "unlisted" -> "Unlisted"
+                        "schedule" -> "Schedule"
+                        else -> "Public"
+                    },
+                    color = StudioRed,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                listOf(
+                    "public" to "Public",
+                    "private" to "Private",
+                    "unlisted" to "Unlisted",
+                    "schedule" to "Schedule"
+                ).forEach { (value, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            menuExpanded = false
+                            visibility = value
+                            prefs.edit().putString("youtube_visibility", value).apply()
+                            scheduleMessage = ""
+                            if (value == "schedule" &&
+                                scheduleAt <= System.currentTimeMillis()
+                            ) {
+                                openSchedulePicker()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        if (visibility == "schedule") {
+            Text(
+                if (scheduleAt > 0L) {
+                    java.text.SimpleDateFormat(
+                        "dd MMM yyyy, hh:mm a",
+                        java.util.Locale.getDefault()
+                    ).format(java.util.Date(scheduleAt))
+                } else {
+                    if (isGujarati) "તારીખ અને સમય પસંદ કરો"
+                    else "Choose date and time"
+                },
+                color = StudioMuted,
+                fontSize = 12.sp
+            )
+            TextButton(onClick = { openSchedulePicker() }) {
+                Text(
+                    if (isGujarati) "તારીખ / સમય બદલો" else "Change date / time",
+                    color = StudioRed
+                )
+            }
+            if (scheduleMessage.isNotBlank()) {
+                Text(scheduleMessage, color = Color(0xFF9A6500), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccountDashboardPage(
     isGujarati: Boolean,
     accounts: List<YouTubeAccountInfo>,
@@ -1575,6 +1713,12 @@ private fun AccountDashboardPage(
                         )
                     }
 
+                    Spacer(Modifier.height(12.dp))
+
+                    VisibilitySettingsSection(
+                        isGujarati = isGujarati,
+                        prefs = autoUpdatePrefs
+                    )
                     Spacer(Modifier.height(12.dp))
 
                     TextButton(
@@ -2170,23 +2314,57 @@ private fun updateExistingYouTubeVideo(
     existing: ExistingYouTubeVideo,
     title: String,
     description: String,
-    tags: List<String>
+    tags: List<String>,
+    updateSnippet: Boolean = true,
+    visibility: String? = null,
+    schedulePublishAt: Long = 0L
 ) {
-    if (existing.categoryId.isBlank()) {
-        throw IllegalStateException("YouTube video category is unavailable.")
+    val requestBody = JSONObject().put("id", existing.id)
+    val parts = mutableListOf<String>()
+
+    if (updateSnippet) {
+        if (existing.categoryId.isBlank()) {
+            throw IllegalStateException("YouTube video category is unavailable.")
+        }
+        val snippet = JSONObject()
+            .put("title", title)
+            .put("description", description)
+            .put("tags", org.json.JSONArray(tags))
+            .put("categoryId", existing.categoryId)
+
+        requestBody.put("snippet", snippet)
+        parts.add("snippet")
     }
 
-    val snippet = JSONObject()
-        .put("title", title)
-        .put("description", description)
-        .put("tags", org.json.JSONArray(tags))
-        .put("categoryId", existing.categoryId)
+    if (visibility != null) {
+        val status = JSONObject()
+        when (visibility.lowercase()) {
+            "public", "private", "unlisted" -> {
+                status.put("privacyStatus", visibility.lowercase())
+            }
+            "schedule" -> {
+                if (schedulePublishAt <= System.currentTimeMillis()) {
+                    throw IllegalStateException(
+                        "Please choose a future schedule date and time."
+                    )
+                }
+                val publishAt = java.text.SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ssXXX",
+                    java.util.Locale.US
+                ).format(java.util.Date(schedulePublishAt))
 
-    val requestBody = JSONObject()
-        .put("id", existing.id)
-        .put("snippet", snippet)
+                status.put("privacyStatus", "private")
+                    .put("publishAt", publishAt)
+            }
+            else -> throw IllegalStateException("Invalid video visibility setting.")
+        }
+        requestBody.put("status", status)
+        parts.add("status")
+    }
 
-    val apiUrl = "https://www.googleapis.com/youtube/v3/videos?part=snippet"
+    if (parts.isEmpty()) return
+
+    val apiUrl = "https://www.googleapis.com/youtube/v3/videos?part=${parts.joinToString(",")}"
     val connection = URL(apiUrl).openConnection() as HttpURLConnection
 
     try {
@@ -2225,7 +2403,6 @@ private fun updateExistingYouTubeVideo(
         connection.disconnect()
     }
 }
-
 
 private fun waitForYouTubeVideoProcessing(
     accessToken: String,
@@ -2974,6 +3151,7 @@ private fun AnalysisPage(
     var updateTitle by remember { mutableStateOf(true) }
     var updateDescription by remember { mutableStateOf(true) }
     var updateTags by remember { mutableStateOf(true) }
+    var updateVisibility by remember { mutableStateOf(false) }
 
     var updateInProgress by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf("") }
@@ -3257,6 +3435,23 @@ private fun AnalysisPage(
                 color = StudioText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                colors = whiteCheckboxColors,
+                checked = updateVisibility,
+                onCheckedChange = { updateVisibility = it }
+            )
+            Text(
+                if (isGujarati) "વિડિયો Visibility અપડેટ કરો"
+                else "Update video visibility",
+                color = StudioText,
+                fontSize = 14.sp
             )
         }
 
@@ -3672,7 +3867,7 @@ private fun AnalysisPage(
                             activeWorkId == null &&
                           !accessToken.isNullOrBlank() &&
             (!updateTitle || title.isNotBlank()) &&
-            (updateTitle || updateDescription || updateTags || selectedThumbnailUri != null),
+            (updateTitle || updateDescription || updateTags || updateVisibility || selectedThumbnailUri != null),
                       onClick = {
                           val video = existingVideo
                           val token = accessToken
@@ -3683,7 +3878,13 @@ private fun AnalysisPage(
                                   "Load your existing video and connect your account first."
                           } else if (updateTitle && title.isBlank()) {
                               updateMessage = "Please enter a video title."
-                          } else {
+                          } else if (
+                        updateVisibility &&
+                        workPrefs.getString("youtube_visibility", "public") == "schedule" &&
+                        workPrefs.getLong("youtube_schedule_publish_at", 0L) <= System.currentTimeMillis()
+                    ) {
+                        updateMessage = "Please choose a future schedule date and time."
+                    } else {
                               val metadataSelected =
                                   updateTitle || updateDescription || updateTags
                               val newTitle =
@@ -3710,6 +3911,9 @@ private fun AnalysisPage(
                                     YouTubeBackgroundWorker.KEY_UPDATE_TITLE to updateTitle,
                                     YouTubeBackgroundWorker.KEY_UPDATE_DESCRIPTION to updateDescription,
                                     YouTubeBackgroundWorker.KEY_UPDATE_TAGS to updateTags,
+                                    YouTubeBackgroundWorker.KEY_UPDATE_VISIBILITY to updateVisibility,
+                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (workPrefs.getString("youtube_visibility", "public") ?: "public"),
+                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to workPrefs.getLong("youtube_schedule_publish_at", 0L),
                                     YouTubeBackgroundWorker.KEY_TITLE to newTitle,
                                     YouTubeBackgroundWorker.KEY_DESCRIPTION to newDescription,
                                     YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(newTags).toString(),
@@ -3759,6 +3963,11 @@ private fun AnalysisPage(
                 }
             }
 
+        VisibilitySettingsSection(
+            isGujarati = isGujarati,
+            prefs = workPrefs
+        )
+        Spacer(Modifier.height(16.dp))
         if (videoUri != null && extractYoutubeVideoId(videoUrl) == null) {
             Spacer(Modifier.height(24.dp))
 
@@ -3816,6 +4025,11 @@ Text(
                 if (uri != null && !token.isNullOrBlank()) {
                     if (uploadTitle.isBlank()) {
                         uploadMessage = "Please enter a video title."
+                    } else if (
+                        workPrefs.getString("youtube_visibility", "public") == "schedule" &&
+                        workPrefs.getLong("youtube_schedule_publish_at", 0L) <= System.currentTimeMillis()
+                    ) {
+                        uploadMessage = "Please choose a future schedule date and time."
                     } else {
                         uploadInProgress = true
                         uploadProgress = 0
@@ -3830,6 +4044,8 @@ Text(
                                     YouTubeBackgroundWorker.KEY_DESCRIPTION to uploadDescription,
                                     YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(uploadTags).toString(),
                                     YouTubeBackgroundWorker.KEY_VIDEO_TYPE to selectedVideoType,
+                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (workPrefs.getString("youtube_visibility", "public") ?: "public"),
+                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to workPrefs.getLong("youtube_schedule_publish_at", 0L),
                                     YouTubeBackgroundWorker.KEY_THUMBNAIL_URI to thumbnailUri?.toString()
                                 )
 
@@ -3962,6 +4178,8 @@ private fun uploadVideoToYouTube(
     title: String,
     description: String,
     tags: List<String>,
+    visibility: String,
+    schedulePublishAt: Long,
     onProgress: (Int) -> Unit
 ): String {
     var totalSize = -1L
@@ -3988,6 +4206,26 @@ private fun uploadVideoToYouTube(
     val mimeType = context.contentResolver.getType(videoUri)
         ?: "video/mp4"
 
+    val normalizedVisibility = visibility.lowercase()
+    val status = JSONObject()
+    when (normalizedVisibility) {
+        "public", "private", "unlisted" -> {
+            status.put("privacyStatus", normalizedVisibility)
+        }
+        "schedule" -> {
+            if (schedulePublishAt <= System.currentTimeMillis()) {
+                throw IllegalStateException("Please choose a future schedule date and time.")
+            }
+            val publishAt = java.text.SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ssXXX",
+                java.util.Locale.US
+            ).format(java.util.Date(schedulePublishAt))
+            status.put("privacyStatus", "private")
+                .put("publishAt", publishAt)
+        }
+        else -> throw IllegalStateException("Invalid video visibility setting.")
+    }
+
     val metadata = JSONObject()
         .put(
             "snippet",
@@ -3997,10 +4235,7 @@ private fun uploadVideoToYouTube(
                 .put("tags", org.json.JSONArray(tags))
                 .put("categoryId", "22")
         )
-        .put(
-            "status",
-            JSONObject().put("privacyStatus", "private")
-        )
+        .put("status", status)
 
     val initConnection = (
         URL("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
@@ -4228,6 +4463,9 @@ class YouTubeBackgroundWorker(
         const val KEY_UPDATE_TITLE = "update_title"
         const val KEY_UPDATE_DESCRIPTION = "update_description"
         const val KEY_UPDATE_TAGS = "update_tags"
+        const val KEY_UPDATE_VISIBILITY = "update_visibility"
+        const val KEY_VISIBILITY = "visibility"
+        const val KEY_SCHEDULE_PUBLISH_AT = "schedule_publish_at"
         const val KEY_PROGRESS = "progress"
         const val KEY_RESULT_VIDEO_ID = "result_video_id"
         const val KEY_ERROR = "error"
@@ -4365,7 +4603,9 @@ class YouTubeBackgroundWorker(
             accessToken = token,
             title = title,
             description = description,
-            tags = tags
+            tags = tags,
+            visibility = inputData.getString(KEY_VISIBILITY) ?: "public",
+            schedulePublishAt = inputData.getLong(KEY_SCHEDULE_PUBLISH_AT, 0L)
         ) { percent ->
             setProgressAsync(Data.Builder().putInt(KEY_PROGRESS, percent).build())
             setForegroundAsync(foregroundInfo("Uploading video: $percent%", percent))
@@ -4421,8 +4661,16 @@ class YouTubeBackgroundWorker(
         val updateTitle = inputData.getBoolean(KEY_UPDATE_TITLE, true)
         val updateDescription = inputData.getBoolean(KEY_UPDATE_DESCRIPTION, true)
         val updateTags = inputData.getBoolean(KEY_UPDATE_TAGS, true)
+        val updateVisibility = inputData.getBoolean(KEY_UPDATE_VISIBILITY, false)
 
-        if (updateTitle || updateDescription || updateTags) {
+        val visibility = if (updateVisibility) {
+            inputData.getString(KEY_VISIBILITY) ?: "public"
+        } else {
+            null
+        }
+        val schedulePublishAt = inputData.getLong(KEY_SCHEDULE_PUBLISH_AT, 0L)
+
+        if (updateTitle || updateDescription || updateTags || updateVisibility) {
             val tags = try {
                 val array = org.json.JSONArray(inputData.getString(KEY_TAGS).orEmpty())
                 List(array.length()) { array.optString(it) }
@@ -4435,7 +4683,10 @@ class YouTubeBackgroundWorker(
                 existing = existing,
                 title = if (updateTitle) inputData.getString(KEY_TITLE).orEmpty() else existing.title,
                 description = if (updateDescription) inputData.getString(KEY_DESCRIPTION).orEmpty() else existing.description,
-                tags = if (updateTags) tags else existing.tags
+                tags = if (updateTags) tags else existing.tags,
+                updateSnippet = updateTitle || updateDescription || updateTags,
+                visibility = visibility,
+                schedulePublishAt = schedulePublishAt
             )
         }
 
