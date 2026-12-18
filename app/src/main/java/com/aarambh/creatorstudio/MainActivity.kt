@@ -2796,7 +2796,24 @@ private fun AnalysisPage(
     var aiSeoMessage by remember { mutableStateOf("") }
     var aiSeoGeneratedForUrl by remember(videoUrl) { mutableStateOf("") }
     var aiSeoRequestInFlight by remember { mutableStateOf(false) }
-    var aiSeoQuotaBlocked by remember { mutableStateOf(false) }
+    val aiSeoPrefs = remember {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+    var aiSeoCooldownUntil by remember {
+        mutableStateOf(aiSeoPrefs.getLong("ai_seo_cooldown_until", 0L))
+    }
+    var aiSeoQuotaBlocked by remember {
+        mutableStateOf(aiSeoCooldownUntil > System.currentTimeMillis())
+    }
+
+    LaunchedEffect(aiSeoCooldownUntil) {
+        val remaining = aiSeoCooldownUntil - System.currentTimeMillis()
+        if (remaining > 0L) {
+            kotlinx.coroutines.delay(remaining)
+        }
+        aiSeoQuotaBlocked = false
+        aiSeoPrefs.edit().remove("ai_seo_cooldown_until").apply()
+    }
 
 
 
@@ -2845,10 +2862,19 @@ private fun AnalysisPage(
     }
 
     fun generateAiSeo() {
-        if (aiSeoRequestInFlight || aiSeoQuotaBlocked ||
+        if (aiSeoRequestInFlight ||
             aiSeoGeneratedForUrl == videoUrl ||
             extractYoutubeVideoId(videoUrl) == null
         ) return
+
+        if (System.currentTimeMillis() < aiSeoCooldownUntil) {
+            aiSeoQuotaBlocked = true
+            aiSeoMessage = "AI temporarily paused. Please wait before trying again."
+            return
+        } else if (aiSeoQuotaBlocked) {
+            aiSeoQuotaBlocked = false
+            aiSeoPrefs.edit().remove("ai_seo_cooldown_until").apply()
+        }
 
         aiSeoRequestInFlight = true
         aiSeoLoading = true
@@ -2881,8 +2907,22 @@ private fun AnalysisPage(
                 if (errorType.contains("QuotaExceeded", ignoreCase = true) ||
                     (e.message ?: "").contains("quota", ignoreCase = true)
                 ) {
+                    aiSeoCooldownUntil = System.currentTimeMillis() + 45L * 60L * 1000L
+                    aiSeoPrefs.edit()
+                        .putLong("ai_seo_cooldown_until", aiSeoCooldownUntil)
+                        .apply()
                     aiSeoQuotaBlocked = true
                     aiSeoMessage = "Free AI quota exhausted. Please wait before trying again."
+                } else if (
+                    errorType.contains("ServerException", ignoreCase = true) ||
+                    errorType.contains("RequestTimeout", ignoreCase = true)
+                ) {
+                    aiSeoCooldownUntil = System.currentTimeMillis() + 2L * 60L * 1000L
+                    aiSeoPrefs.edit()
+                        .putLong("ai_seo_cooldown_until", aiSeoCooldownUntil)
+                        .apply()
+                    aiSeoQuotaBlocked = true
+                    aiSeoMessage = "AI server is busy. Please wait 2 minutes before retrying."
                 } else {
                     aiSeoMessage = "AI SEO failed [$errorType]: " +
                         (e.message ?: "Please try again later.").take(220)
