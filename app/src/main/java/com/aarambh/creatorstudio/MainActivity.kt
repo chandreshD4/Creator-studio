@@ -1860,7 +1860,9 @@ private fun AccountDashboardPage(
         Spacer(Modifier.height(28.dp))
     }
 }
- title: String,
+private data class YouTubeChannelInfo(
+    val id: String,
+    val title: String,
     val thumbnailUrl: String?,
     val bannerUrl: String?,
     val uploadsPlaylistId: String
