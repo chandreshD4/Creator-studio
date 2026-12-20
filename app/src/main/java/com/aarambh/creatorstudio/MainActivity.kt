@@ -1244,21 +1244,60 @@ private fun HomePage(
 }
 
 @Composable
-private fun VisibilitySettingsSection(
+private fun AccountDashboardPage(
     isGujarati: Boolean,
-    prefs: android.content.SharedPreferences
+    accounts: List<YouTubeAccountInfo>,
+    authInProgress: Boolean,
+    authMessage: String,
+    onConnect: () -> Unit,
+    onDisconnect: (String) -> Unit,
+    onRefreshAccount: (String) -> Unit,
+    onLanguageChange: (Boolean) -> Unit,
+    onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    var visibility by remember {
-        mutableStateOf(prefs.getString("youtube_visibility", "public") ?: "public")
-    }
-    var scheduleAt by remember {
-        mutableStateOf(prefs.getLong("youtube_schedule_publish_at", 0L))
-    }
-    var menuExpanded by remember { mutableStateOf(false) }
-    var scheduleMessage by remember { mutableStateOf("") }
+    BackHandler(onBack = onBack)
 
-    fun openSchedulePicker() {
+    var channelSettingsOpen by remember { mutableStateOf(false) }
+    var channelVisibilityDialogOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val autoUpdatePrefs = remember {
+        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
+    }
+
+    if (!autoUpdatePrefs.contains("channel_default_visibility")) {
+        autoUpdatePrefs.edit()
+            .putString(
+                "channel_default_visibility",
+                autoUpdatePrefs.getString("youtube_visibility", "public") ?: "public"
+            )
+            .putLong(
+                "channel_default_schedule_publish_at",
+                autoUpdatePrefs.getLong("youtube_schedule_publish_at", 0L)
+            )
+            .apply()
+    }
+
+    var channelDefaultVisibility by remember {
+        mutableStateOf(
+            autoUpdatePrefs.getString("channel_default_visibility", "public") ?: "public"
+        )
+    }
+    var channelDefaultScheduleAt by remember {
+        mutableStateOf(
+            autoUpdatePrefs.getLong("channel_default_schedule_publish_at", 0L)
+        )
+    }
+    var channelScheduleMessage by remember { mutableStateOf("") }
+
+    fun saveChannelVisibility(value: String) {
+        channelDefaultVisibility = value
+        autoUpdatePrefs.edit()
+            .putString("channel_default_visibility", value)
+            .apply()
+        channelScheduleMessage = ""
+    }
+
+    fun openChannelSchedulePicker() {
         val now = java.util.Calendar.getInstance()
         android.app.DatePickerDialog(
             context,
@@ -1277,11 +1316,14 @@ private fun VisibilitySettingsSection(
                         selected.set(java.util.Calendar.MILLISECOND, 0)
                         val millis = selected.timeInMillis
                         if (millis > System.currentTimeMillis()) {
-                            scheduleAt = millis
-                            prefs.edit().putLong("youtube_schedule_publish_at", millis).apply()
-                            scheduleMessage = ""
+                            channelDefaultScheduleAt = millis
+                            autoUpdatePrefs.edit()
+                                .putLong("channel_default_schedule_publish_at", millis)
+                                .apply()
+                            channelScheduleMessage = ""
                         } else {
-                            scheduleMessage = if (isGujarati) "ભવિષ્યનો સમય પસંદ કરો."
+                            channelScheduleMessage =
+                                if (isGujarati) "ભવિષ્યનો સમય પસંદ કરો."
                                 else "Please choose a future time."
                         }
                     },
@@ -1296,109 +1338,6 @@ private fun VisibilitySettingsSection(
         ).apply {
             datePicker.minDate = System.currentTimeMillis()
         }.show()
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            if (isGujarati) "વિડિયો Visibility" else "Video Visibility",
-            color = StudioText,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                if (isGujarati) "Publish સેટિંગ" else "Publish setting",
-                modifier = Modifier.weight(1f),
-                color = StudioMuted,
-                fontSize = 13.sp
-            )
-            TextButton(onClick = { menuExpanded = true }) {
-                Text(
-                    when (visibility) {
-                        "private" -> "Private"
-                        "unlisted" -> "Unlisted"
-                        "schedule" -> "Schedule"
-                        else -> "Public"
-                    },
-                    color = StudioRed,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
-            ) {
-                listOf(
-                    "public" to "Public",
-                    "private" to "Private",
-                    "unlisted" to "Unlisted",
-                    "schedule" to "Schedule"
-                ).forEach { (value, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            menuExpanded = false
-                            visibility = value
-                            prefs.edit().putString("youtube_visibility", value).apply()
-                            scheduleMessage = ""
-                            if (value == "schedule" &&
-                                scheduleAt <= System.currentTimeMillis()
-                            ) {
-                                openSchedulePicker()
-                            }
-                        }
-                    )
-                }
-            }
-        }
-        if (visibility == "schedule") {
-            Text(
-                if (scheduleAt > 0L) {
-                    java.text.SimpleDateFormat(
-                        "dd MMM yyyy, hh:mm a",
-                        java.util.Locale.getDefault()
-                    ).format(java.util.Date(scheduleAt))
-                } else {
-                    if (isGujarati) "તારીખ અને સમય પસંદ કરો"
-                    else "Choose date and time"
-                },
-                color = StudioMuted,
-                fontSize = 12.sp
-            )
-            TextButton(onClick = { openSchedulePicker() }) {
-                Text(
-                    if (isGujarati) "તારીખ / સમય બદલો" else "Change date / time",
-                    color = StudioRed
-                )
-            }
-            if (scheduleMessage.isNotBlank()) {
-                Text(scheduleMessage, color = Color(0xFF9A6500), fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountDashboardPage(
-    isGujarati: Boolean,
-    accounts: List<YouTubeAccountInfo>,
-    authInProgress: Boolean,
-    authMessage: String,
-    onConnect: () -> Unit,
-    onDisconnect: (String) -> Unit,
-    onRefreshAccount: (String) -> Unit,
-    onLanguageChange: (Boolean) -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler(onBack = onBack)
-
-    var languageMenuExpanded by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val autoUpdatePrefs = remember {
-        context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
     }
     var autoUpdateEnabled by remember {
         mutableStateOf(autoUpdatePrefs.getBoolean("auto_update_enabled", false))
@@ -1621,13 +1560,25 @@ private fun AccountDashboardPage(
                         .padding(start = 18.dp, end = 18.dp, bottom = 18.dp)
                         .offset(y = (-22).dp)
                 ) {
-                    Text(
-                        channel?.title
-                            ?: if (isGujarati) "ચેનલ મળી નથી" else "Channel not found",
-                        color = StudioText,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            channel?.title
+                                ?: if (isGujarati) "ચેનલ મળી નથી" else "Channel not found",
+                            modifier = Modifier.weight(1f),
+                            color = StudioText,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        TextButton(
+                            onClick = { channelSettingsOpen = true },
+                            contentPadding = PaddingValues(8.dp)
+                        ) {
+                            Text("⚙", color = StudioText, fontSize = 25.sp)
+                        }
+                    }
 
                     Spacer(Modifier.height(6.dp))
 
@@ -1713,13 +1664,7 @@ private fun AccountDashboardPage(
                         )
                     }
 
-                    Spacer(Modifier.height(12.dp))
 
-                    VisibilitySettingsSection(
-                        isGujarati = isGujarati,
-                        prefs = autoUpdatePrefs
-                    )
-                    Spacer(Modifier.height(12.dp))
 
                     TextButton(
                         onClick = { onDisconnect(account.email) },
@@ -1733,47 +1678,6 @@ private fun AccountDashboardPage(
                         )
                     }
                 }
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        Box(
-            modifier = Modifier.padding(horizontal = 18.dp)
-        ) {
-            Button(
-                onClick = { languageMenuExpanded = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StudioRed,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(
-                    if (isGujarati) "Language: ગુજરાતી"
-                    else "Language: English",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            DropdownMenu(
-                expanded = languageMenuExpanded,
-                onDismissRequest = { languageMenuExpanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("English") },
-                    onClick = {
-                        onLanguageChange(false)
-                        languageMenuExpanded = false
-                    }
-                )
-
-                DropdownMenuItem(
-                    text = { Text("ગુજરાતી") },
-                    onClick = {
-                        onLanguageChange(true)
-                        languageMenuExpanded = false
-                    }
-                )
             }
         }
 
@@ -1816,13 +1720,147 @@ private fun AccountDashboardPage(
             )
         }
 
+
+        if (channelSettingsOpen) {
+            AlertDialog(
+                onDismissRequest = { channelSettingsOpen = false },
+                containerColor = Color.White,
+                title = {
+                    Text(
+                        if (isGujarati) "સેટિંગ્સ" else "Settings",
+                        color = StudioText,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                channelSettingsOpen = false
+                                channelVisibilityDialogOpen = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (isGujarati) "વિડિયો Visibility" else "Video Visibility",
+                                color = StudioRed
+                            )
+                        }
+                        Divider(color = Color(0xFFEAEAEA))
+                        Text(
+                            if (isGujarati) "ભાષા" else "Language",
+                            color = StudioText,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                onLanguageChange(false)
+                                channelSettingsOpen = false
+                            }) {
+                                Text("English", color = if (!isGujarati) StudioRed else StudioText)
+                            }
+                            TextButton(onClick = {
+                                onLanguageChange(true)
+                                channelSettingsOpen = false
+                            }) {
+                                Text("ગુજરાતી", color = if (isGujarati) StudioRed else StudioText)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { channelSettingsOpen = false }) {
+                        Text(if (isGujarati) "બંધ કરો" else "Close", color = StudioRed)
+                    }
+                }
+            )
+        }
+
+        if (channelVisibilityDialogOpen) {
+            AlertDialog(
+                onDismissRequest = { channelVisibilityDialogOpen = false },
+                containerColor = Color.White,
+                title = {
+                    Text(
+                        if (isGujarati) "ચેનલની Default Visibility"
+                        else "Channel Default Visibility",
+                        color = StudioText,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            "public" to "Public",
+                            "private" to "Private",
+                            "unlisted" to "Unlisted",
+                            "schedule" to "Schedule"
+                        ).forEach { (value, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { saveChannelVisibility(value) }
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = channelDefaultVisibility == value,
+                                    onClick = { saveChannelVisibility(value) },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = StudioRed
+                                    )
+                                )
+                                Text(label, color = StudioText)
+                            }
+                        }
+
+                        if (channelDefaultVisibility == "schedule") {
+                            Text(
+                                if (channelDefaultScheduleAt > 0L) {
+                                    java.text.SimpleDateFormat(
+                                        "dd MMM yyyy, hh:mm a",
+                                        java.util.Locale.getDefault()
+                                    ).format(java.util.Date(channelDefaultScheduleAt))
+                                } else {
+                                    if (isGujarati) "તારીખ અને સમય પસંદ કરો"
+                                    else "Choose date and time"
+                                },
+                                color = StudioMuted,
+                                fontSize = 12.sp
+                            )
+                            TextButton(onClick = { openChannelSchedulePicker() }) {
+                                Text(
+                                    if (isGujarati) "તારીખ / સમય પસંદ કરો"
+                                    else "Choose date / time",
+                                    color = StudioRed
+                                )
+                            }
+                            if (channelScheduleMessage.isNotBlank()) {
+                                Text(
+                                    channelScheduleMessage,
+                                    color = Color(0xFF9A6500),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { channelVisibilityDialogOpen = false },
+                        enabled = channelDefaultVisibility != "schedule" ||
+                            channelDefaultScheduleAt > System.currentTimeMillis()
+                    ) {
+                        Text(if (isGujarati) "પૂર્ણ" else "Done", color = StudioRed)
+                    }
+                }
+            )
+        }
+
         Spacer(Modifier.height(28.dp))
     }
 }
-
-private data class YouTubeChannelInfo(
-    val id: String,
-    val title: String,
+ title: String,
     val thumbnailUrl: String?,
     val bannerUrl: String?,
     val uploadsPlaylistId: String
@@ -2218,7 +2256,8 @@ private data class ExistingYouTubeVideo(
     val description: String,
     val tags: List<String>,
     val categoryId: String,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    val privacyStatus: String
 )
 
 private fun fetchExistingYouTubeVideo(
@@ -2227,7 +2266,7 @@ private fun fetchExistingYouTubeVideo(
     expectedChannelId: String
 ): ExistingYouTubeVideo {
     val apiUrl = "https://www.googleapis.com/youtube/v3/videos" +
-        "?part=snippet&id=${Uri.encode(videoId)}"
+        "?part=snippet,status&id=${Uri.encode(videoId)}"
 
     val connection = URL(apiUrl).openConnection() as HttpURLConnection
 
@@ -2301,7 +2340,11 @@ private fun fetchExistingYouTubeVideo(
             description = snippet.optString("description"),
             tags = videoTags,
             categoryId = snippet.optString("categoryId"),
-            thumbnailUrl = thumbnailUrl
+            thumbnailUrl = thumbnailUrl,
+            privacyStatus = item.optJSONObject("status")
+                ?.optString("privacyStatus")
+                ?.takeIf { it in listOf("public", "private", "unlisted") }
+                ?: "private"
         )
     } finally {
         connection.disconnect()
@@ -3010,6 +3053,71 @@ private fun AnalysisPage(
     val workPrefs = remember {
         context.getSharedPreferences("youtube_background_work", Context.MODE_PRIVATE)
     }
+
+    val isExistingYouTubeVideo = extractYoutubeVideoId(videoUrl) != null
+    var videoVisibilityDialogOpen by remember { mutableStateOf(false) }
+
+    var videoVisibility by remember(videoName, videoUrl) {
+        mutableStateOf(
+            workPrefs.getString("channel_default_visibility", "public")
+                ?.let { if (isExistingYouTubeVideo && it == "schedule") "public" else it }
+                ?: "public"
+        )
+    }
+
+    var originalVideoVisibility by remember(videoName, videoUrl) {
+        mutableStateOf<String?>(null)
+    }
+
+    val updateVisibility = isExistingYouTubeVideo &&
+        originalVideoVisibility != null &&
+        videoVisibility != originalVideoVisibility
+
+    var videoScheduleAt by remember(videoName, videoUrl) {
+        mutableStateOf(workPrefs.getLong("channel_default_schedule_publish_at", 0L))
+    }
+
+    var videoScheduleMessage by remember { mutableStateOf("") }
+
+    fun openVideoSchedulePicker() {
+        val now = java.util.Calendar.getInstance()
+        android.app.DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                val selected = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, year)
+                    set(java.util.Calendar.MONTH, month)
+                    set(java.util.Calendar.DAY_OF_MONTH, day)
+                }
+                android.app.TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        selected.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        selected.set(java.util.Calendar.MINUTE, minute)
+                        selected.set(java.util.Calendar.SECOND, 0)
+                        selected.set(java.util.Calendar.MILLISECOND, 0)
+                        val millis = selected.timeInMillis
+                        if (millis > System.currentTimeMillis()) {
+                            videoScheduleAt = millis
+                            videoScheduleMessage = ""
+                        } else {
+                            videoScheduleMessage =
+                                if (isGujarati) "ભવિષ્યનો સમય પસંદ કરો."
+                                else "Please choose a future time."
+                        }
+                    },
+                    now.get(java.util.Calendar.HOUR_OF_DAY),
+                    now.get(java.util.Calendar.MINUTE),
+                    false
+                ).show()
+            },
+            now.get(java.util.Calendar.YEAR),
+            now.get(java.util.Calendar.MONTH),
+            now.get(java.util.Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.minDate = System.currentTimeMillis()
+        }.show()
+    }
     var activeWorkId by remember {
         mutableStateOf(
             workPrefs.getString("work_id", null)?.let {
@@ -3151,7 +3259,6 @@ private fun AnalysisPage(
     var updateTitle by remember { mutableStateOf(true) }
     var updateDescription by remember { mutableStateOf(true) }
     var updateTags by remember { mutableStateOf(true) }
-    var updateVisibility by remember { mutableStateOf(false) }
 
     var updateInProgress by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf("") }
@@ -3266,6 +3373,8 @@ private fun AnalysisPage(
 
                     Handler(Looper.getMainLooper()).post {
                         existingVideo = result
+                        originalVideoVisibility = result.privacyStatus
+                        videoVisibility = result.privacyStatus
                         if (aiSeoGeneratedForUrl != videoUrl) {
                             title = result.title
                             description = result.description
@@ -3284,6 +3393,32 @@ private fun AnalysisPage(
                                 existingVideoLoading = false
                             } else {
                                 existingVideoError = ""
+                                Thread {
+                                    try {
+                                        val refreshedResult = fetchExistingYouTubeVideo(
+                                            accessToken = refreshedToken,
+                                            videoId = videoId,
+                                            expectedChannelId = channelId
+                                        )
+                                        Handler(Looper.getMainLooper()).post {
+                                            existingVideo = refreshedResult
+                                            originalVideoVisibility = refreshedResult.privacyStatus
+                                            videoVisibility = refreshedResult.privacyStatus
+                                            if (aiSeoGeneratedForUrl != videoUrl) {
+                                                title = refreshedResult.title
+                                                description = refreshedResult.description
+                                                tags = refreshedResult.tags.joinToString(", ")
+                                            }
+                                            existingVideoLoading = false
+                                        }
+                                    } catch (retryException: Exception) {
+                                        Handler(Looper.getMainLooper()).post {
+                                            existingVideoError = retryException.message
+                                                ?: "Could not load existing YouTube video after refreshing authorization."
+                                            existingVideoLoading = false
+                                        }
+                                    }
+                                }.start()
                             }
                         }
                     } else {
@@ -3406,13 +3541,6 @@ private fun AnalysisPage(
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
-            Button(
-                enabled = !updateInProgress && !uploadInProgress,
-                onClick = { thumbnailPicker.launch(arrayOf("image/*")) },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Text("SELECT", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
         }
         Spacer(Modifier.height(6.dp))
 
@@ -3438,24 +3566,7 @@ private fun AnalysisPage(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                colors = whiteCheckboxColors,
-                checked = updateVisibility,
-                onCheckedChange = { updateVisibility = it }
-            )
-            Text(
-                if (isGujarati) "વિડિયો Visibility અપડેટ કરો"
-                else "Update video visibility",
-                color = StudioText,
-                fontSize = 14.sp
-            )
-        }
 
-        Spacer(Modifier.height(12.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -3880,13 +3991,11 @@ private fun AnalysisPage(
                               updateMessage = "Please enter a video title."
                           } else if (
                         updateVisibility &&
-                        workPrefs.getString("youtube_visibility", "public") == "schedule" &&
-                        workPrefs.getLong("youtube_schedule_publish_at", 0L) <= System.currentTimeMillis()
+                        videoVisibility == "schedule" &&
+                        videoScheduleAt <= System.currentTimeMillis()
                     ) {
                         updateMessage = "Please choose a future schedule date and time."
                     } else {
-                              val metadataSelected =
-                                  updateTitle || updateDescription || updateTags
                               val newTitle =
                                   if (updateTitle) title.trim() else video.title
                               val newDescription =
@@ -3912,8 +4021,8 @@ private fun AnalysisPage(
                                     YouTubeBackgroundWorker.KEY_UPDATE_DESCRIPTION to updateDescription,
                                     YouTubeBackgroundWorker.KEY_UPDATE_TAGS to updateTags,
                                     YouTubeBackgroundWorker.KEY_UPDATE_VISIBILITY to updateVisibility,
-                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (workPrefs.getString("youtube_visibility", "public") ?: "public"),
-                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to workPrefs.getLong("youtube_schedule_publish_at", 0L),
+                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (videoVisibility),
+                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to videoScheduleAt,
                                     YouTubeBackgroundWorker.KEY_TITLE to newTitle,
                                     YouTubeBackgroundWorker.KEY_DESCRIPTION to newDescription,
                                     YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(newTags).toString(),
@@ -3963,10 +4072,114 @@ private fun AnalysisPage(
                 }
             }
 
-        VisibilitySettingsSection(
-            isGujarati = isGujarati,
-            prefs = workPrefs
-        )
+        TextButton(
+            onClick = { videoVisibilityDialogOpen = true },
+            enabled = !isExistingYouTubeVideo || (!existingVideoLoading && existingVideo != null),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(
+                "Visibility: " + videoVisibility.replaceFirstChar { it.uppercase() },
+                color = StudioRed,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (videoVisibilityDialogOpen) {
+            AlertDialog(
+                onDismissRequest = { videoVisibilityDialogOpen = false },
+                containerColor = Color.White,
+                title = {
+                    Text(
+                        if (isGujarati) "વિડિયો Visibility" else "Video Visibility",
+                        color = StudioText,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val options = buildList {
+                            add("public" to "Public")
+                            add("private" to "Private")
+                            add("unlisted" to "Unlisted")
+                            if (!isExistingYouTubeVideo) add("schedule" to "Schedule")
+                        }
+
+                        options.forEach { (value, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        videoVisibility = value
+                                        videoScheduleMessage = ""
+                                        if (value == "schedule" &&
+                                            videoScheduleAt <= System.currentTimeMillis()
+                                        ) openVideoSchedulePicker()
+                                    }
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = videoVisibility == value,
+                                    onClick = {
+                                        videoVisibility = value
+                                        videoScheduleMessage = ""
+                                        if (value == "schedule" &&
+                                            videoScheduleAt <= System.currentTimeMillis()
+                                        ) openVideoSchedulePicker()
+                                    },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = StudioRed
+                                    )
+                                )
+                                Text(label, color = StudioText)
+                            }
+                        }
+
+                        if (videoVisibility == "schedule" && !isExistingYouTubeVideo) {
+                            Text(
+                                if (videoScheduleAt > 0L) {
+                                    java.text.SimpleDateFormat(
+                                        "dd MMM yyyy, hh:mm a",
+                                        java.util.Locale.getDefault()
+                                    ).format(java.util.Date(videoScheduleAt))
+                                } else {
+                                    if (isGujarati) "તારીખ અને સમય પસંદ કરો"
+                                    else "Choose date and time"
+                                },
+                                color = StudioMuted,
+                                fontSize = 12.sp
+                            )
+                            TextButton(onClick = { openVideoSchedulePicker() }) {
+                                Text(
+                                    if (isGujarati) "તારીખ / સમય પસંદ કરો"
+                                    else "Choose date / time",
+                                    color = StudioRed
+                                )
+                            }
+                            if (videoScheduleMessage.isNotBlank()) {
+                                Text(
+                                    videoScheduleMessage,
+                                    color = Color(0xFF9A6500),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { videoVisibilityDialogOpen = false },
+                        enabled = videoVisibility != "schedule" ||
+                            videoScheduleAt > System.currentTimeMillis()
+                    ) {
+                        Text(
+                            if (isGujarati) "પૂર્ણ" else "Done",
+                            color = StudioRed
+                        )
+                    }
+                }
+            )
+        }
         Spacer(Modifier.height(16.dp))
         if (videoUri != null && extractYoutubeVideoId(videoUrl) == null) {
             Spacer(Modifier.height(24.dp))
@@ -3987,7 +4200,18 @@ Text(
             } else if (accessToken.isNullOrBlank()) {
                 "Upload કરવા માટે પહેલાં Google account connect કરો."
             } else {
-                "આ વિડિયો Private તરીકે અપલોડ થશે."
+                val visibilityLabel = when (videoVisibility) {
+                    "public" -> if (isGujarati) "જાહેર" else "Public"
+                    "private" -> if (isGujarati) "ખાનગી" else "Private"
+                    "unlisted" -> if (isGujarati) "અસૂચિબદ્ધ" else "Unlisted"
+                    "schedule" -> if (isGujarati) "શેડ્યૂલ" else "Scheduled"
+                    else -> videoVisibility
+                }
+                if (isGujarati) {
+                    "આ વિડિયો $visibilityLabel તરીકે અપલોડ થશે."
+                } else {
+                    "This video will be uploaded as $visibilityLabel."
+                }
             },
             color = StudioMuted,
             fontSize = 12.sp
@@ -4026,8 +4250,8 @@ Text(
                     if (uploadTitle.isBlank()) {
                         uploadMessage = "Please enter a video title."
                     } else if (
-                        workPrefs.getString("youtube_visibility", "public") == "schedule" &&
-                        workPrefs.getLong("youtube_schedule_publish_at", 0L) <= System.currentTimeMillis()
+                        videoVisibility == "schedule" &&
+                        videoScheduleAt <= System.currentTimeMillis()
                     ) {
                         uploadMessage = "Please choose a future schedule date and time."
                     } else {
@@ -4044,8 +4268,8 @@ Text(
                                     YouTubeBackgroundWorker.KEY_DESCRIPTION to uploadDescription,
                                     YouTubeBackgroundWorker.KEY_TAGS to org.json.JSONArray(uploadTags).toString(),
                                     YouTubeBackgroundWorker.KEY_VIDEO_TYPE to selectedVideoType,
-                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (workPrefs.getString("youtube_visibility", "public") ?: "public"),
-                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to workPrefs.getLong("youtube_schedule_publish_at", 0L),
+                                    YouTubeBackgroundWorker.KEY_VISIBILITY to (videoVisibility),
+                                    YouTubeBackgroundWorker.KEY_SCHEDULE_PUBLISH_AT to videoScheduleAt,
                                     YouTubeBackgroundWorker.KEY_THUMBNAIL_URI to thumbnailUri?.toString()
                                 )
 
